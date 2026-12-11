@@ -32,7 +32,7 @@
 		"axios": "^1.20.0",
 		"dompurify": "^3.4.17",
 		"dotenv": "^16.4.5",
-		"node-forge": "^1.4.3",
+		"node-forge": "^1.4.4",
 		"react-clock": "^4.2.0",
 		"react-query": "^3.39.3",
 		"react-time-picker": "^6.2.0",
