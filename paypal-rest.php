@@ -504,5 +504,5 @@ if ( $show && empty($atts['paypal']) ) {
 return $output;
 }
 
-add_shortcode('rsvpmaker_paypay_button','rsvpmaker_paypay_button_embed');
+add_shortcode('rsvpmaker_paypay_button','rsvpmaker_paypal_button_embed');
 ?>

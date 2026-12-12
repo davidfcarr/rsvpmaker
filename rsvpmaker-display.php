@@ -640,7 +640,7 @@ function rsvpmaker_upcoming( $atts = array() ) {
 
 		$demo .= "<div><strong>Output:</strong></div>\n";
 
-		echo wp_kses_post($demo);
+		echo wp_kses($demo, dcarr_kses_form());
 
 	}
 
@@ -677,7 +677,7 @@ function rsvpmaker_upcoming( $atts = array() ) {
 
 			if ( $format == 'compact' ) {
 
-				echo wp_kses_post( rsvpmaker_compact_format( $post ) );
+				echo wp_kses( rsvpmaker_compact_format( $post ), dcarr_kses_form() );
 
 				continue;
 
@@ -685,25 +685,25 @@ function rsvpmaker_upcoming( $atts = array() ) {
 
 				$atts['show_form'] = 1;
 
-				$content = rsvpmaker_compact_format( $post, $atts );
+				echo wp_kses( rsvpmaker_compact_format( $post, $atts ), dcarr_kses_form() );
 
 			} elseif ( $format == 'form' ) {
 
 				// form only
 
-				echo wp_kses_post( rsvpmaker_form( $post ) );
+				echo wp_kses( rsvpmaker_form( $post ), dcarr_kses_form() );
 
 				continue;
 
 			} elseif ( $format == 'button_only' ) {
 
-				echo wp_kses_post( get_rsvp_link( $post->ID ) );
+				echo wp_kses( get_rsvp_link( $post->ID ), dcarr_kses_form() );
 
 				continue;
 
 			} elseif ( $format == 'embed_dateblock' ) {
 
-				echo wp_kses_post( rsvpmaker_embed_dateblock( $atts ) );
+				echo wp_kses( rsvpmaker_embed_dateblock( $atts ), dcarr_kses_form() );
 
 				continue;
 
@@ -726,16 +726,16 @@ if(!empty($atts['featured_image']) && has_post_thumbnail()) {
 
 			if ( $format == 'excerpt' ) {
 
-				echo wp_kses_post( rsvpmaker_excerpt( $post ) );
+				echo wp_kses( rsvpmaker_excerpt( $post ), dcarr_kses_form() );
 
 			} elseif ( $format == 'with_form' ) {
 
-				echo wp_kses_post( rsvpmaker_form( $post, do_blocks( '<!-- wp:rsvpmaker/rsvpdateblock /-->'. $post->post_content ) ) );
+				echo wp_kses( rsvpmaker_form( $post, do_blocks( '<!-- wp:rsvpmaker/rsvpdateblock /-->'. $post->post_content ) ), dcarr_kses_form() );
 
 			} 
 			elseif ( $format == 'headline_date_button' ) {
 
-				echo wp_kses_post( rsvpmaker_excerpt( $post, false ) );
+				echo wp_kses( rsvpmaker_excerpt( $post, false ), dcarr_kses_form() );
 
 			}
 			else {
@@ -1722,11 +1722,11 @@ function rsvpmaker_compact_format( $post, $atts = array() ) {
 
 	if ( isset( $atts['show_form'] ) ) {
 
-		echo wp_kses_post( rsvpmaker_form( $atts ) );
+		echo wp_kses( rsvpmaker_form( $atts ), dcarr_kses_form() );
 
 	} else {
 
-		echo wp_kses_post( get_rsvp_link( $post_id ) );
+		echo wp_kses( get_rsvp_link( $post_id ), dcarr_kses_form() );
 
 	}
 
@@ -1842,7 +1842,6 @@ function rsvpmaker_replay_form( $event_id ) {
 
 	$permalink         = get_permalink( $post->ID );
 	$form              = get_post_meta( $event_id, '_rsvp_form', true );
-	$captcha           = get_post_meta( $event_id, '_rsvp_captcha', true );
 	$rsvp_instructions = get_post_meta( $event_id, '_rsvp_instructions', true );
 	ob_start();
 	if ( isset( $_GET['err'] ) ) {
@@ -1864,24 +1863,10 @@ function rsvpmaker_replay_form( $event_id ) {
 	<?php
 	rsvpmaker_basic_form( $form );
 
-	if ( $captcha ) {
-		?>
-<p><img src="<?php echo esc_url( plugins_url( '/captcha/captcha_ttf.php', __FILE__ ) ); ?>" alt="CAPTCHA image">
-<br />
-		<?php  esc_html_e( 'Type the hidden security message', 'rsvpmaker' ); ?>:<br />                    
-<input maxlength="10" size="10" name="captcha" type="text" />
-</p>
-
-		<?php
-
-		do_action( 'rsvpmaker_after_captcha' );
-
-	}
 	global $rsvp_required_field;
 	$rsvp_required_field['email'] = 'email';// at a minimum
 
 	if ( function_exists( 'rsvpmaker_recaptcha_output' ) ) {
-
 		rsvpmaker_recaptcha_output();
 	}
 
@@ -2883,8 +2868,8 @@ function rsvpmaker_timezone_converter( $atts ) {
 	$id              = 'convert' . strtotime( $time ) . rand();
 	$end             = ( isset( $atts['end'] ) ) ? $atts['end'] : '';
 	$format          = ( isset( $atts['format'] ) ) ? $atts['format'] : '';
-	$nofluxbutton = (isset($atts['nofluxbutton'])) ? ' nofluxbutton="1" ' : '';
-	return sprintf( '<div class="tz_converter" id="%s" time="%s" end="%s" format="%s" server_timezone="%s" post_id="%d" timezone_abbrev="%s" tz_url="%s" %s></div>', esc_attr( $id ), esc_attr( $time ), esc_attr( $end ), esc_attr( $format ), esc_attr( $server_timezone ), esc_attr( $post_id ), esc_attr($abbrev), esc_attr($tz_url), $nofluxbutton );
+	$nofluxbutton = (isset($atts['nofluxbutton'])) ? ' data-nofluxbutton="1" ' : '';
+	return sprintf( '<div class="tz_converter" id="%s" data-post_id="%d" data-time="%s" data-end="%s" data-format="%s" data-server_timezone="%s" data-timezone_abbrev="%s" data-tz_url="%s" %s></div>', esc_attr( $id ), esc_attr( $post_id ), esc_attr( $time ), esc_attr( $end ), esc_attr( $format ), esc_attr( $server_timezone ), esc_attr($abbrev), esc_attr($tz_url), $nofluxbutton );
 }
 
 add_shortcode( 'timezone_converter', 'rsvpmaker_timezone_converter' );
@@ -3176,7 +3161,7 @@ function rsvpmaker_multi_event($atts = array()) {
 	<input type="submit" id="rsvpsubmit" style="<?php echo esc_attr(get_rsvp_submit_button_css()); ?>" name="Submit" value="<?php  esc_html_e( 'Submit', 'rsvpmaker' ); ?>" /> 
 	</form>
 	<?php
-	echo wp_kses_post( rsvp_form_jquery(array('options'=>$options,'events_to_add'=>$addmore)) );
+	echo wp_kses( rsvp_form_jquery(array('options'=>$options,'events_to_add'=>$addmore)), dcarr_kses_form() );
 	return ob_get_clean();
 }
 
@@ -3941,25 +3926,6 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 			if ( ! empty( $custom_fields['_rsvp_coupon_code'][0] ) ) {
 				$code = (empty($profile['coupon_code'])) ? '' : esc_attr($profile['coupon_code']);
 				echo '<p id="coupon_field"><label>' .  esc_html( esc_html__( 'Coupon Code:', 'rsvpmaker' ) ) . '</label> <input type="text" name="coupon_code" size="10" value="' . esc_attr( $code ) . '" /></p><p id="coupon_field_prompt"><a href="#coupon_field" id="coupon_field_add">' .  esc_html( esc_html__('Add coupon code','rsvpmaker') ) . '</a></p>';
-			}
-
-			if ( isset( $custom_fields['_rsvp_captcha'][0] ) && $custom_fields['_rsvp_captcha'][0] ) {
-
-				?>
-
-<p>          <img src="<?php echo esc_url( plugins_url( '/captcha/captcha_ttf.php', __FILE__ ) ); ?>" alt="CAPTCHA image">
-
-<br />
-
-				<?php  esc_html_e( 'Type the hidden security message', 'rsvpmaker' ); ?>:<br />                    
-<input maxlength="10" size="10" name="captcha" type="text" autocomplete="off" />
-
-</p>
-
-				<?php
-
-				do_action( 'rsvpmaker_after_captcha' );
-
 			}
 			global $rsvp_required_field;
 			$rsvp_required_field['email'] = 'email';// at a minimum			

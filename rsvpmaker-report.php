@@ -312,11 +312,11 @@ if(isset($_GET['unpaid_upcoming']) && wp_verify_nonce( isset( $_REQUEST[ RSVPMAK
 							$rsvpconfirm .= '<p><strong>' . wp_kses_post(  esc_html__( 'Previously Paid', 'rsvpmaker' ) . ' ' . number_format( $paid, 2, $rsvp_options['currency_decimal'], $rsvp_options['currency_thousands'] ) . ' ' . $rsvp_options['paypal_currency'] ) . '</strong></p>';
 						}
 
-						if ( $charge > 0 ) {
+						if ( $charge > 0 && empty($_GET['rsvp_print']) ) {
 
 							$rsvpconfirm .= '<form method="post" name="donationform" id="donationform" action="' . admin_url( 'edit.php?page=rsvp_report&post_type=rsvpmaker&event=' . $eventid ) . '">
 
-<p>' .  esc_html__( 'Amount Owed', 'rsvpmaker' ) . ': ' . $charge . '319 <input name="markpaid[]" type="hidden" id="markpaid_' . intval( $master_rsvp ) . '"  value="' . esc_attr( $charge ) . '"> ' . $rsvp_options['paypal_currency'] . '</p><input name="rsvp_id" type="hidden" id="rsvp_id" value="' . esc_attr( $master_rsvp ) . '" ><input type="submit" name="Submit" value="' .  esc_html__( 'Mark Paid 1', 'rsvpmaker' ) . '"></p>
+<p>' .  esc_html__( 'Amount Owed', 'rsvpmaker' ) . ': ' . $charge . '<input name="markpaid[]" type="hidden" id="markpaid_' . intval( $master_rsvp ) . '"  value="' . esc_attr( $charge ) . '"> ' . $rsvp_options['paypal_currency'] . '</p><input name="rsvp_id" type="hidden" id="rsvp_id" value="' . esc_attr( $master_rsvp ) . '" ><input type="submit" name="Submit" value="' .  esc_html__( 'Mark Paid 1', 'rsvpmaker' ) . '"></p>
 '.wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD, true, false ).'
 </form>';
 
@@ -572,6 +572,9 @@ echo '</div>';
 function format_rsvp_row($row, $fields, $pricing = null, $form_label_to_slug = []) {
 	global $post, $rsvpmaker_additional_fields,$rsvp_options;
 	$owed_list = '';
+	if(isset($_GET['short']))
+		$form_label_to_slug = [];
+
 	if(!empty($row['event'])) {
 		if(isset($_GET['allcontacts'])) {
 			$event = get_rsvpmaker_event($row['event']);
@@ -656,8 +659,8 @@ function format_rsvp_row($row, $fields, $pricing = null, $form_label_to_slug = [
 			$url = add_query_arg('e',$row['email'],$url);					
 			printf('<p>Payment link: <a href="%s" target="_blank">%s</a></p>',esc_url( $url ), esc_html( $url ));
 			if ( $owed > 0 ) {
-				if(is_admin()) {
-					echo '<form method="post" name="donationform" id="donationform" action="' . esc_url( admin_url( 'edit.php?page=rsvp_report&post_type=rsvpmaker&event=' . intval($row['event']) ) ) . '">657<input name="markpaid[' . intval($row['id']) . ']" type="text" id="markpaid_' . intval($row['id']) . '"  value="' . esc_attr( $owed ) . '"> ' .  esc_html( $rsvp_options['paypal_currency'] ) . '</p><input name="rsvp_id" type="hidden" id="rsvp_id" value="' . intval($row['id']) . '" ><input type="submit" name="Submit" value="' .  esc_html__( 'Mark Paid', 'rsvpmaker' ) . '"></p>'.wp_kses( wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD, true, false ), dcarr_kses_form() ).'</form>';	
+				if(is_admin() && empty($_GET['rsvp_print'])) {
+					echo '<form method="post" name="donationform" id="donationform" action="' . esc_url( admin_url( 'edit.php?page=rsvp_report&post_type=rsvpmaker&event=' . intval($row['event']) ) ) . '"><input name="markpaid[' . intval($row['id']) . ']" type="text" id="markpaid_' . intval($row['id']) . '"  value="' . esc_attr( $owed ) . '"> ' .  esc_html( $rsvp_options['paypal_currency'] ) . '</p><input name="rsvp_id" type="hidden" id="rsvp_id" value="' . intval($row['id']) . '" ><input type="submit" name="Submit" value="' .  esc_html__( 'Mark Paid', 'rsvpmaker' ) . '"></p>'.wp_kses( wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD, true, false ), dcarr_kses_form() ).'</form>';	
 				}
 					$owed_list = sprintf( '<p>659 <input type="checkbox" name="markpaid[%s]" value="%s">%s %s %s %s</p>', esc_attr( $row['id'] ), esc_attr( $owed ),  esc_html( $row['first'] ),  esc_html( $row['last'] ),  esc_html( $owed ),  esc_html__( 'Owed', 'rsvpmaker' ) );
 			}
@@ -1346,11 +1349,11 @@ function admin_edit_rsvp( $id, $event ) {
 
 														echo wp_kses( rsvpmaker_email_html( $form ), dcarr_kses_form() );
 
-														printf( '<input type="hidden" name="rsvp_id" id="rsvp_id" value="%d" /><input type="hidden" id="event" name="event" value="%d" />%s<p><button>Submit</button></p></form>', intval( $id ), intval( $event ), wp_kses_post( wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD, true, false ) ) );
+														printf( '<input type="hidden" name="rsvp_id" id="rsvp_id" value="%d" /><input type="hidden" id="event" name="event" value="%d" />%s<p><button>Submit</button></p></form>', intval( $id ), intval( $event ), wp_kses( wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD, true, false ), dcarr_kses_form() ) );
 
 														echo '<p>' .  esc_html__( 'Tip: If you do not have an email address for someone you registered offline, you can use the format firstnamelastname@example.com (example.com is an Internet domain reserved for examples and testing). You will get an error message if you try to leave it blank' , 'rsvpmaker') . '</p>';
 
-														echo wp_kses_post( rsvp_form_jquery() );
+														echo wp_kses( rsvp_form_jquery(), dcarr_kses_form() );
 
 }
 
@@ -1430,7 +1433,7 @@ function rsvp_report_unpaid() {
 
 					$payment_link = add_query_arg(array('rsvp'=>$unpaid->id,'e'=>$unpaid->email),get_permalink($event->event)).'#rsvpconfirm';
 
-					printf('<h2>%s %s %s</h2><p>Owed: %s, payment link <a href="%s">%s</a></p>',  esc_html( $unpaid->first ),  esc_html( $unpaid->last ),  esc_html( $unpaid->email ),  esc_html( $unpaid->owed ), esc_url( $payment_link ),  esc_html( $payment_link ));
+					printf('<h2>%s %s %s</h2><p>Owed: <span style="color:red">%s</span>, payment link <a href="%s">%s</a></p>',  esc_html( $unpaid->first ),  esc_html( $unpaid->last ),  esc_html( $unpaid->email ),  esc_html( $unpaid->owed ), esc_url( $payment_link ),  esc_html( $payment_link ));
 
 					$sql = $wpdb->prepare('select * from %i WHERE event=%d AND master_rsvp=%d ',$wpdb->prefix.'rsvpmaker',$event->event, $unpaid->id);
 
@@ -1444,7 +1447,7 @@ function rsvp_report_unpaid() {
 
 							$guestnames[] = $guest->first.' '.$guest->last;
 
-						printf('<p>Guests in party: %s</p>',  esc_html( implode(', ',$guestnames) ));
+						printf('<p>Guests in party: %s</p>',  wp_kses_post( implode(', ',$guestnames) ));
 
 					}
 
@@ -1468,7 +1471,7 @@ function rsvp_report_unpaid() {
 
 				}
 
-				printf('<p>Other registrations: %s</p>',  esc_html( implode(', ',$other_status) ));
+				printf('<p>Other registrations: %s</p>',  wp_kses_post( implode(', ',$other_status) ));
 			}
 				$mail['html'] = ob_get_flush();
 				if(isset($_POST['send_reminders']) && in_array($event->event,$_POST['send_reminders']) || 'all' == $_POST['send_reminders'][0]) {

@@ -10,11 +10,11 @@
 * Requires at least: 5.2
 * License:           GPL v2 or later
 * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
-* Version: 12.3.4.4
+* Version: 12.4.1
 */
 
 function get_rsvpversion() {
-	return '12.3.4'.time();
+	return '12.4.1';
 }
 
 if ( ! defined( 'RSVPMAKER_NONCE_FIELD' ) ) {
@@ -85,8 +85,6 @@ function rsvp_options_defaults() {
 		'rsvp_max'                          => 0,
 
 		'login_required'                    => false,
-
-		'rsvp_captcha'                      => false,
 
 		'show_attendees'                    => false,
 
@@ -663,8 +661,6 @@ function rsvpmaker_defaults_for_post( $post_id, $filter = [] ) {
 
 		'login_required'                    => '_rsvp_login_required',
 
-		'rsvp_captcha'                      => '_rsvp_captcha',
-
 		'show_attendees'                    => '_rsvp_show_attendees',
 
 		'convert_timezone'                  => '_convert_timezone',
@@ -712,8 +708,6 @@ function get_rsvpmaker_custom( $post_id ) {
 		'rsvp_max'                          => '_rsvp_max',
 
 		'login_required'                    => '_rsvp_login_required',
-
-		'rsvp_captcha'                      => '_rsvp_captcha',
 
 		'show_attendees'                    => '_rsvp_show_attendees',
 
@@ -769,6 +763,7 @@ function rsvpmaker_includes() {
 	include $rsvpmaker_dir . 'rsvpmaker-template.php';
 	include $rsvpmaker_dir . 'mailchimp-api-master/src/MailChimp.php';
 	include $rsvpmaker_dir . 'rsvpmaker-email.php';
+	include $rsvpmaker_dir . 'rsvpmaker-email-subscriptions.php';
 	include $rsvpmaker_dir . 'rsvpmaker-privacy.php';
 	include $rsvpmaker_dir . 'rsvpmaker-actions.php';
 	include $rsvpmaker_dir . 'rsvpmaker-form.php';
@@ -854,9 +849,11 @@ CREATE TABLE `{$wpdb->prefix}rsvpmailer_blocked` (
 `ID` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
 `email` varchar(100) NOT NULL DEFAULT '',
 `code` varchar(50) NOT NULL DEFAULT '',
+`message_type` varchar(100),
 `timestamp` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
 PRIMARY KEY  (`ID`),
-KEY `email` (`email`)
+KEY `email` (`email`),
+KEY `message_type` (`message_type`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8;
 ";
 $dbversion = hash('sha256', $sql);
@@ -922,6 +919,19 @@ register_deactivation_hook( __FILE__, 'rsvpmaker_deactivate' );
 add_filter('single_template_hierarchy','rsvpmaker_single_template_hierarchy');
 function rsvpmaker_single_template_hierarchy($templates) {
 	global $post;
+	
+	// Ensure rsvpemail posts use the email template, not the theme's single.php
+	// This prevents front-end elements (header, nav, etc.) from appearing in the editor or when viewing the post
+	if(isset($post->post_type) && ($post->post_type == 'rsvpemail')) {
+		if(strpos($templates[0],'php')) {
+			$templates = array(WP_PLUGIN_DIR . '/rsvpmaker/rsvpmaker-email-template.php');
+		}
+		else {
+			$templates = array('rsvpmaker-email-template');
+		}
+		return $templates;
+	}
+	
 	if(isset($post->post_type) && ($post->post_type == 'rsvpmaker'))
 	{
 		$index = strpos($templates[0],'php') ? array_search('single.php',$templates) : array_search('single',$templates);

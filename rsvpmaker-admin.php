@@ -474,6 +474,7 @@ if(!empty($rsvp_options['additional_editors']))
 	add_submenu_page('edit.php?post_type=rsvpmaker', esc_html__("Share Templates",'rsvpmaker'), esc_html__("Share Templates",'rsvpmaker'), 'edit_rsvpmakers', "rsvpmaker_share", "rsvpmaker_share" );
 add_submenu_page('edit.php?post_type=rsvpmaker', esc_html__("Multiple Events (without a template)",'rsvpmaker'), esc_html__("Multiple Events (without a template)",'rsvpmaker'), 'edit_rsvpmakers', "rsvpmaker_setup&quick=5", "rsvpmaker_setup" );
 add_submenu_page( 'edit.php?post_type=rsvpmaker',  esc_html__( 'RSVPMaker Payments', 'rsvpmaker' ),  esc_html__( 'RSVPMaker Payments', 'rsvpmaker' ), 'edit_rsvpmakers', 'rsvpmaker_stripe_report', 'rsvpmaker_stripe_report' );
+add_submenu_page( 'edit.php?post_type=rsvpmaker',  esc_html__( 'RSVPMaker Post Meta', 'rsvpmaker' ),  esc_html__( 'RSVPMaker Post Meta', 'rsvpmaker' ), 'manage_options', 'rsvpmaker_post_meta', 'rsvpmaker_post_meta' );
 add_submenu_page( 'edit.php?post_type=rsvpmaker',  esc_html__( 'Settings', 'rsvpmaker' ),  esc_html__( 'Settings', 'rsvpmaker' ), 'manage_options', 'rsvpmaker_settings', 'rsvpmaker_react_admin' );
 add_submenu_page('tools.php', esc_html__( 'Import/Export RSVPMaker'), esc_html__( 'Import/Export RSVPMaker'),'manage_options','rsvpmaker_export_screen','rsvpmaker_export_screen');
 add_submenu_page('tools.php', esc_html__( 'Cleanup RSVPMaker'), esc_html__( 'Cleanup RSVPMaker'),'manage_options','rsvpmaker_cleanup','rsvpmaker_cleanup');
@@ -1046,18 +1047,22 @@ function rsvpmaker_dismiss_admin_event_notice() {
 }
 
 function rsvpmaker_admin_notice() {
+global $wpdb;
+global $rsvp_options;
+global $current_user;
+global $post;
 
 if(rsvpmaker_admin_notice_should_skip())
 	return;
 if(isset($_GET['rsvpmaker_essentials']))
 	rsvpmaker_essentials();
+if(isset($_GET['clear_rsvp_captcha'])){
+	unset($rsvp_options['rsvp_captcha']);
+	update_option('RSVPMAKER_Options', $rsvp_options);
+}
 
 rsvpmaker_admin_notice_payment_key_test();
 
-global $wpdb;
-global $rsvp_options;
-global $current_user;
-global $post;
 $notice = array();
 $timezone_string = get_option('timezone_string');
 $cleared = get_option('cleared_rsvpmaker_notices');
@@ -1068,6 +1073,8 @@ $basic_options  = rsvpmaker_admin_notice_calendar_section($wpdb, $rsvp_options, 
 $basic_options .= rsvpmaker_admin_notice_timezone_section($timezone_string, $essential_labels);
 $basic_options .= rsvpmaker_admin_notice_privacy_section($rsvp_options, $essential_labels);
 $basic_options .= rsvpmaker_admin_notice_permalinks_section($essential_labels);
+if(!empty($rsvp_options['rsvp_captcha']))
+	$basic_options .= sprintf('<p>%s <a href="%s">%s</a></p>', esc_html__( 'Old rsvp captcha method no longer supported. Use reCAPTCHA instead.', 'rsvpmaker' ), esc_url( admin_url('options-general.php?page=rsvpmaker_settings&clear_rsvp_captcha=1') ), esc_html__( 'Clear old setting', 'rsvpmaker' ));
 
 if(!empty($basic_options)) {
 	$message = sprintf('<h3>%s</h3><form method="get" action="%s">
@@ -3768,7 +3775,7 @@ if(!isset($_GET['new_template']) && !isset($_GET['t'])){
 	if(!empty($tedit))
 	{
 		printf('<h3>%s</h3><p>%s</p>', esc_html__( 'Your Templates','rsvpmaker'), esc_html__( 'Your templates and any others you have editing rights to are listed here. Templates allow you to generate multiple events based on a recurring schedule and common details for events in the series.','rsvpmaker'));
-		echo wp_kses_post($list);
+		echo wp_kses($list, dcarr_kses_form());
 
 		printf('<form action="%s" method="get"><p><input type="hidden" name="action" value="edit"><select name="post">%s</select>%s</p></form>', esc_url(admin_url('post.php')), wp_kses( $tedit, dcarr_kses_form() ), wp_kses( get_submit_button( esc_html__( 'Edit Template','rsvpmaker')), dcarr_kses_form() ));
 
@@ -4056,7 +4063,7 @@ if(!empty($atts['timezone']))
 <option value="America/Los_Angeles">Los Angeles</option>
 </optgroup>
 <?php $choices = wp_timezone_choice('');
-echo wp_kses_post(str_replace('<option selected="selected" value="">Select a city</option>','',$choices));
+echo wp_kses(str_replace('<option selected="selected" value="">Select a city</option>','',$choices), dcarr_kses_form());
 ?>
 </select> <br /><em>Choose a city in the same timezone as you.</em>
 </div>

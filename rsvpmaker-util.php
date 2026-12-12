@@ -2137,7 +2137,6 @@ function rsvpmaker_data_check() {
 		'rsvp_yesno'                        => '_rsvp_yesno',
 		'rsvp_max'                          => '_rsvp_max',
 		'login_required'                    => '_rsvp_login_required',
-		'rsvp_captcha'                      => '_rsvp_captcha',
 		'show_attendees'                    => '_rsvp_show_attendees',
 		'convert_timezone'                  => '_convert_timezone',
 		'add_timezone'                      => '_add_timezone',
@@ -2221,7 +2220,6 @@ function rsvpmaker_set_defaults_all( $display = false ) {
 		'rsvp_yesno'                        => '_rsvp_yesno',
 		'rsvp_max'                          => '_rsvp_max',
 		'login_required'                    => '_rsvp_login_required',
-		'rsvp_captcha'                      => '_rsvp_captcha',
 		'show_attendees'                    => '_rsvp_show_attendees',
 		'convert_timezone'                  => '_convert_timezone',
 		'add_timezone'                      => '_add_timezone',
@@ -2275,7 +2273,6 @@ function rsvpmaker_set_default_field( $index, $display = false ) {
 		'rsvp_yesno'                        => '_rsvp_yesno',
 		'rsvp_max'                          => '_rsvp_max',
 		'login_required'                    => '_rsvp_login_required',
-		'rsvp_captcha'                      => '_rsvp_captcha',
 		'show_attendees'                    => '_rsvp_show_attendees',
 		'convert_timezone'                  => '_convert_timezone',
 		'add_timezone'                      => '_add_timezone',
@@ -2424,6 +2421,24 @@ function rsvpmaker_cleanup_old_rsvpemail_candidates( $keep_recent = 5 ) {
 	);
 }
 
+add_action( 'rsvpmaker_60_cleanup', 'rsvpmaker_60_cleanup' );
+function rsvpmaker_60_cleanup() {
+	// remove events more than 60 days old
+	global $wpdb;
+	$events_table = get_rsvpmaker_event_table();
+	$cutoff = strtotime('-60 days');
+	$sql = 	$wpdb->prepare(
+			"SELECT * FROM $events_table JOIN $wpdb->posts ON $events_table.event = $wpdb->posts.ID WHERE ts_start < %d",
+			$cutoff
+		);
+	$results = $wpdb->get_results($sql);
+	foreach ( $results as $event ) {
+		// delete the post associated with the old event, along with metadata
+		wp_delete_post( $event->ID, true );
+		printf('<p>Deleted event post ID %d %s</p>', $event->ID, esc_html( $event->date ));
+	}
+}
+
 function rsvpmaker_cleanup() {
 
 	global $wpdb;
@@ -2452,8 +2467,6 @@ function rsvpmaker_cleanup() {
 
 		'login_required'                    => '_rsvp_login_required',
 
-		'rsvp_captcha'                      => '_rsvp_captcha',
-
 		'show_attendees'                    => '_rsvp_show_attendees',
 
 		'convert_timezone'                  => '_convert_timezone',
@@ -2463,29 +2476,26 @@ function rsvpmaker_cleanup() {
 		'rsvp_form'                         => '_rsvp_form',
 
 	);
-
 ?>
 
 <h1>RSVPMaker Cleanup</h1>
 
 <?php
-/*
-		//$sql = "SELECT {$wpdb->postmeta}.*, post_title FROM {$wpdb->postmeta} JOIN {$wpdb->posts} ON {$wpdb->postmeta}.post_id = {$wpdb->posts}.ID WHERE post_type='rsvpemail' AND (meta_key LIKE '%preview%' OR meta_key LIKE '%relay%' OR meta_key = 'rsvpmail_sent_postmark') LIMIT 0, 5000";
-		$sql = "SELECT meta_key, count(*) as count FROM {$wpdb->postmeta} JOIN {$wpdb->posts} ON {$wpdb->postmeta}.post_id = {$wpdb->posts}.ID WHERE post_type='rsvpemail' GROUP BY meta_key";
-		$mailmeta = $wpdb->get_results($sql);
-		$wpdb->show_errors();
-		if($mailmeta) {
-			foreach($mailmeta as $index => $mail) {
-				//if($index % 500 == 0) {
-					printf('<p>%s %d</p>',  esc_html($mail->meta_key), intval($mail->count));
-				//
-				//$wpdb->delete($wpdb->postmeta, array('meta_id' => $mail->meta_id));
-			}
-		}
-*/
+
+if ( isset( $_POST['rsvpmaker_60_cleanup'] )) {
+	if (  wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION ) ) {
+	rsvpmaker_60_cleanup();
+	echo '<div class="notice notice-success"><p>Running 60-day cleanup and scheduling it to run weekly</p></div>';
+	if ( ! wp_next_scheduled( 'rsvpmaker_60_cleanup' ) ) {
+		wp_schedule_event( rsvpmaker_strtotime( 'next sunday 03:30' ), 'weekly', 'rsvpmaker_60_cleanup' );
+	}
+	}
+	else
+		echo '<div class="notice notice-error"><p>Nonce verification failed. 60-day cleanup not performed.</p></div>';
+}
+
 
 		$sites = (is_multisite() && current_user_can('manage_network')) ? get_sites() : [];
-
 
 		foreach($sites as $site) {
 
@@ -2499,11 +2509,8 @@ function rsvpmaker_cleanup() {
 
 		}
 
-
 		if(!empty($sortable)) {
 		krsort($sortable);
-
-
 
 		foreach($sortable as $count => $item) {
 
@@ -2803,8 +2810,6 @@ rsvpmaker_trash_duplicates(!empty($_POST['all']));
 
 			die( 'invalid date' );
 
-
-
 		}
 
 		if ( ! isset( $_POST['confirm'] ) ) {
@@ -2841,9 +2846,7 @@ rsvpmaker_trash_duplicates(!empty($_POST['all']));
 
 " /> 
 
-
-
-wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD );
+<?php wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD ); ?>
 
 
 
@@ -2941,9 +2944,7 @@ wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD );
 
 
 
-wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD );
-
-
+<?php wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD ); ?>
 
 <input type="hidden" name="confirm" value="1" />
 
@@ -3431,6 +3432,16 @@ submit_button( 'Delete' );
 if(is_multisite() && current_user_can('manage_network'))
 	echo '<p><input type="checkbox" name="multisite_dups" value="1" /> Check all sites</p>';
 submit_button( 'Check Now' );
+?>
+</form>
+
+<h2>Automatically Delete Past Events Older than 60 Days</h2>
+<p>Does not delete RSVPMaker registrations, only event content.</p>
+<form method="post" action="<?php echo esc_url( admin_url( 'tools.php?page=rsvpmaker_cleanup' ) ); ?>">
+<input type="hidden" name="rsvpmaker_60_cleanup" value="1" />
+<?php 
+wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD );
+submit_button( 'Schedule' );
 ?>
 </form>
 
@@ -4244,6 +4255,7 @@ function rsvpmaker_get_more_related( $post, $post_id, $t, $parent_tag ) {
 
 			);
 		}
+
 		$args[] = array(
 
 				'parent' => $parent_tag,
@@ -4257,6 +4269,21 @@ function rsvpmaker_get_more_related( $post, $post_id, $t, $parent_tag ) {
 				'meta'   => array( 'class' => 'rsvpmaker-qr-code' ),
 
 		);
+		if(current_user_can('manage_options')) {
+			$args[] = array(
+
+					'parent' => $parent_tag,
+
+					'title'  => esc_html__( 'View Post Meta' ),
+
+					'id'     => 'rsvpmaker-view-post-meta',
+
+					'href'   => admin_url( 'edit.php?post_type=rsvpmaker&page=rsvpmaker_post_meta&post_id=' . $post->ID ),
+
+					'meta'   => array( 'class' => 'rsvpmaker-view-post-meta' ),
+
+			);
+		}
 
 		if ( 'rsvpmaker_template' == $post->post_type ) {
 			$args[] = array(
@@ -4270,6 +4297,44 @@ function rsvpmaker_get_more_related( $post, $post_id, $t, $parent_tag ) {
 		// rsvpmaker_debug_log($args,'more menu array');
 		return $args;
 }
+
+function rsvpmaker_post_meta() {
+	global $wpdb, $rsvp_options;
+	$posts_table = $wpdb->posts;
+	$postmeta_table = $wpdb->postmeta;
+	if($_GET['post_id']) {
+		$post_id = (int) $_GET['post_id'];
+		$event = get_rsvpmaker_event( $post_id );
+		if(!$event) {
+			$post = get_post( $post_id );
+		}
+	}
+	else {
+		$future = rsvpmaker_get_future_events(1);
+		if($future) {
+			$post_id = $future[0]->ID;
+		}
+	}
+	if(!$event && empty($post)) {
+		echo 'No match.';
+		return;
+	}
+	$title = $event ? $event->post_title : $post->post_title;
+	if($event)
+		$title .= ' ' . rsvpmaker_date($rsvp_options['long_date'], $event->ts_start);
+	printf('<h2>Metadata for %s</h2>', esc_html( $title ));
+
+	$sql = "SELECT *
+			FROM $postmeta_table
+			WHERE post_id= $post_id
+			ORDER BY meta_id DESC";
+	$results = $wpdb->get_results($sql);
+	foreach($results as $row) {
+		$data = maybe_unserialize($row->meta_value);
+		printf('<p>%s: %s</p>', esc_html($row->meta_key), esc_html(is_array($data) ? print_r($data, true) : $data));
+	}
+}
+
 function rsvpmaker_get_related_documents( $post_id = 0, $query = '' ) {
 	global $post, $rsvp_options;
 
@@ -4906,14 +4971,12 @@ function rsvpmail_problem_init() {
 	}
 
 }
-function rsvpmail_is_problem($email) {
+function rsvpmail_is_problem($email, $message_type = null) {
 
 	if(strpos($email,'example.com'))
-
 		return $email.' : example.com blocked';
 
 	if(!is_email($email))
-
 		return 'not a valid email';
 
 	$email = sanitize_text_field($email);
@@ -4924,21 +4987,133 @@ function rsvpmail_is_problem($email) {
 
 	$email = trim(strtolower($email));
 
-	//removed AND (code='unsubscribed' OR code LIKE 'blocke%')
-	$sql = $wpdb->prepare("SELECT code FROM %i WHERE email=%s", $table, $email);
+	// First check for type-specific unsubscribe if message_type is provided
+	if(!empty($message_type)) {
+		$sql = $wpdb->prepare("SELECT code FROM %i WHERE email=%s AND message_type=%s", $table, $email, $message_type);
+		$code = $wpdb->get_var($sql);
+		if(!empty($code) && $code != 'bypass') {
+			return $email.': unsubscribed from '.$message_type;
+		}
+	}
 
+	// Check for all-encompassing blocks (NULL message_type applies to all types)
+	$sql = $wpdb->prepare("SELECT code FROM %i WHERE email=%s AND message_type IS NULL", $table, $email);
 	$code = $wpdb->get_var($sql);
 
 	if(empty($code))
-
-		$code = apply_filters('rsvpmail_is_problem',$code,$email);
+		$code = apply_filters('rsvpmail_is_problem',$code,$email,$message_type);
 
 	if($code && $code != 'bypass') {
-
 		return $email.': '.$code;
-
 	}
 
+}
+
+/**
+ * Check if an email is unsubscribed from a specific message type
+ * 
+ * @param string $email Email address to check
+ * @param string $message_type Message type to check
+ * @return bool True if unsubscribed from this message type
+ */
+function rsvpmail_is_type_unsubscribed($email, $message_type) {
+	if(empty($message_type))
+		return false;
+
+	global $wpdb;
+	$table = $wpdb->base_prefix . "rsvpmailer_blocked";
+	$email = trim(strtolower($email));
+
+	$sql = $wpdb->prepare("SELECT code FROM %i WHERE email=%s AND message_type=%s", $table, $email, $message_type);
+	$code = $wpdb->get_var($sql);
+
+	return !empty($code) && $code != 'bypass';
+}
+
+/**
+ * Add a type-specific unsubscribe for an email
+ * 
+ * @param string $email Email address
+ * @param string $message_type Message type to unsubscribe from
+ */
+function rsvpmail_add_type_unsubscribe($email, $message_type) {
+	if(empty($message_type))
+		return;
+
+	global $wpdb;
+	$table = $wpdb->base_prefix . "rsvpmailer_blocked";
+	$email = trim(strtolower($email));
+
+	// Check if already exists
+	$sql = $wpdb->prepare("SELECT ID FROM %i WHERE email=%s AND message_type=%s", $table, $email, $message_type);
+	$existing = $wpdb->get_var($sql);
+
+	if(empty($existing)) {
+		$wpdb->insert($table, array(
+			'email' => $email,
+			'message_type' => $message_type,
+			'code' => 'unsubscribed'
+		));
+	}
+
+	do_action('rsvpmail_add_type_unsubscribe', $email, $message_type);
+}
+
+/**
+ * Remove a type-specific unsubscribe for an email
+ * 
+ * @param string $email Email address
+ * @param string $message_type Message type to re-subscribe to
+ */
+function rsvpmail_remove_type_unsubscribe($email, $message_type) {
+	if(empty($message_type))
+		return;
+
+	global $wpdb;
+	$table = $wpdb->base_prefix . "rsvpmailer_blocked";
+	$email = trim(strtolower($email));
+
+	$wpdb->delete($table, array(
+		'email' => $email,
+		'message_type' => $message_type
+	));
+
+	do_action('rsvpmail_remove_type_unsubscribe', $email, $message_type);
+}
+
+/**
+ * Get all message types an email is unsubscribed from
+ * 
+ * @param string $email Email address
+ * @return array Array of message types (empty if not unsubscribed from any type)
+ */
+function rsvpmail_get_type_unsubscribes($email) {
+	global $wpdb;
+	$table = $wpdb->base_prefix . "rsvpmailer_blocked";
+	$email = trim(strtolower($email));
+
+	$sql = $wpdb->prepare("SELECT message_type FROM %i WHERE email=%s AND message_type IS NOT NULL", $table, $email);
+	$types = $wpdb->get_col($sql);
+
+	return !empty($types) ? $types : array();
+}
+
+/**
+ * Get all standard message types
+ * 
+ * @return array Array of message type constants
+ */
+function rsvpmail_get_standard_message_types() {
+	$types = array(
+		'rsvp_notification' => __('RSVP Notification', 'rsvpmaker'),
+		'rsvp_confirmation' => __('RSVP Confirmation', 'rsvpmaker'),
+		'newsletter' => __('Newsletter', 'rsvpmaker'),
+		'role_reminder' => __('Role Reminder', 'rsvpmaker'),
+		'agenda_email' => __('Agenda Email', 'rsvpmaker'),
+		'role_signups_summary' => __('Role Signups Summary', 'rsvpmaker'),
+	);
+
+	return apply_filters('rsvpmail_standard_message_types', $types);
 }
 
 function rsvpmail_bypass() {
@@ -4952,7 +5127,7 @@ function rsvpmail_bypass() {
     $table = $wpdb->base_prefix . "rsvpmailer_blocked";
     
     // Efficiently fetch a flat array of email addresses directly
-    $sql = $wpdb->prepare("SELECT email FROM %i WHERE code = %s", $table, 'bypass');
+    $sql = $wpdb->prepare("SELECT DISTINCT email FROM %i WHERE code = %s AND message_type IS NULL", $table, 'bypass');
     $rsvpmail_bypass = $wpdb->get_col($sql) ?: [];
     
     return $rsvpmail_bypass;

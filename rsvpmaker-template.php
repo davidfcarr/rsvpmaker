@@ -922,7 +922,7 @@ function rsvpmaker_template_list() {
 
 
 
-			printf( '<h3>Templates</h3><table  class="wp-list-table widefat fixed posts" cellspacing="0"><thead><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>', wp_kses_post( esc_html__( 'Title', 'rsvpmaker' ) ), wp_kses_post( esc_html__( 'Schedule', 'rsvpmaker' ) ), wp_kses_post( esc_html__( 'Projected Dates', 'rsvpmaker' ) ), wp_kses_post( esc_html__( 'Event', 'rsvpmaker' ) ) );
+			printf( '<h3>Templates</h3><table  class="wp-list-table widefat fixed posts" cellspacing="0"><thead><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></thead><tbody>', esc_html__( 'Title', 'rsvpmaker' ), esc_html__( 'Schedule', 'rsvpmaker' ), esc_html__( 'Projected Dates', 'rsvpmaker' ), esc_html__( 'Event', 'rsvpmaker' ) );
 
 
 
@@ -1121,7 +1121,7 @@ function rsvpmaker_template_list() {
 
 					$template_recur_url = admin_url( 'edit.php?post_type=rsvpmaker&page=rsvpmaker_template_list&t=' . intval( $post->ID ) );
 
-						printf( '<tr><td>%s</td><td>%s</td><td><a href="%s">' . wp_kses_post( esc_html__( 'Create/Update', 'rsvpmaker' ) ) . '</a></td><td>%s</td></tr>' . "\n", wp_kses_post( $title ), wp_kses_post( $s ), esc_url( $template_recur_url ), wp_kses_post( rsvpmaker_next_or_recent( $post->ID ) ) );
+						printf( '<tr><td>%s</td><td>%s</td><td><a href="%s">' . esc_html__( 'Create/Update', 'rsvpmaker' ) . '</a></td><td>%s</td></tr>' . "\n", wp_kses_post( $title ), wp_kses_post( $s ), esc_url( $template_recur_url ), wp_kses_post( rsvpmaker_next_or_recent( $post->ID ) ) );
 
 
 
@@ -1218,7 +1218,7 @@ function rsvpmaker_template_list() {
 
 
 
-				printf( '<form method="post" action="%s"><p>Apply <select name="override">%s</select> to:</p><p><label>%s<br /><select name="overridden_multi[]" multiple="multiple" size="10" style="min-width:360px;">%s</select></label><br /><small>%s</small></p><p>Copy settings:</p>', esc_url( $action ), wp_kses( $current_template . $template_options, dcarr_kses_form() ), wp_kses_post( esc_html__( 'Choose one or more upcoming events to switch', 'rsvpmaker' ) ), wp_kses( $event_options . $template_override, dcarr_kses_form() ), wp_kses_post( esc_html__( 'Use Ctrl/Cmd-click or Shift-click to select more than one event.', 'rsvpmaker' ) ) );
+				printf( '<form method="post" action="%s"><p>Apply <select name="override">%s</select> to:</p><p><label>%s<br /><select name="overridden_multi[]" multiple="multiple" size="10" style="min-width:360px;">%s</select></label><br /><small>%s</small></p><p>Copy settings:</p>', esc_url( $action ), wp_kses( $current_template . $template_options, dcarr_kses_form() ), esc_html__( 'Choose one or more upcoming events to switch', 'rsvpmaker' ), wp_kses( $event_options . $template_override, dcarr_kses_form() ), esc_html__( 'Use Ctrl/Cmd-click or Shift-click to select more than one event.', 'rsvpmaker' ) );
 
 				printf('<div><input type="checkbox" value="_add_timezone" name="copymeta[]">  %s</div>', esc_html__('Show Timezone','rsvpmaker'));
 
@@ -1299,7 +1299,7 @@ function rsvpmaker_template_list() {
 
 			esc_url( $action ),
 
-			wp_kses_post( esc_html__( 'Copy', 'rsvpmaker' ) ),
+			esc_html__( 'Copy', 'rsvpmaker' ),
 
 			wp_kses( $event_options, dcarr_kses_form() )
 
@@ -1315,7 +1315,7 @@ function rsvpmaker_template_list() {
 
 
 
-		printf( '<h2>%s</h2><p>%s</p>', wp_kses_post( esc_html__( 'Shared Templates', 'rsvpmaker' ) ), wp_kses_post( esc_html__( 'RSVPMaker users can share the content of templates between websites', 'rsvpmaker' ) ) );
+		printf( '<h2>%s</h2><p>%s</p>', esc_html__( 'Shared Templates', 'rsvpmaker' ), esc_html__( 'RSVPMaker users can share the content of templates between websites', 'rsvpmaker' ) );
 
 
 
@@ -1329,7 +1329,7 @@ function rsvpmaker_template_list() {
 
 			foreach ( $results as $row ) {
 
-					printf( '<p>%s<br />%s</p>',  esc_html( $row->post_title ), esc_url( rest_url( 'rsvpmaker/v1/shared_template/' . intval( $row->ID ) ) ) );
+					printf( '<p>%s<br />%s</p>', esc_html( $row->post_title ), esc_url( rest_url( 'rsvpmaker/v1/shared_template/' . intval( $row->ID ) ) ) );
 
 			}
 
@@ -1341,7 +1341,7 @@ function rsvpmaker_template_list() {
 
 
 
-		printf( '<h3>%s</h3><form action="%s" method="post"><input name="import_shared_template" />', wp_kses_post( esc_html__( 'Import Shared Template', 'rsvpmaker' ) ), esc_url( admin_url( 'edit.php?post_type=rsvpmaker&page=rsvpmaker_template_list' ) ) );
+		printf( '<h3>%s</h3><form action="%s" method="post"><input name="import_shared_template" />', esc_html__( 'Import Shared Template', 'rsvpmaker' ), esc_url( admin_url( 'edit.php?post_type=rsvpmaker&page=rsvpmaker_template_list' ) ) );
 
 		submit_button( esc_html__( 'Import', 'rsvpmaker' ) );
 
@@ -1353,7 +1353,7 @@ function rsvpmaker_template_list() {
 
 		if ( $template_options ) {
 
-			printf( '<h3>%s</h3><form action="%s" method="post"><select name="share_template">%s</select>', wp_kses_post( esc_html__( 'Share Template', 'rsvpmaker' ) ), esc_url( admin_url( 'edit.php?post_type=rsvpmaker&page=rsvpmaker_template_list' ) ), wp_kses( $template_options, dcarr_kses_form() ) );
+			printf( '<h3>%s</h3><form action="%s" method="post"><select name="share_template">%s</select>', esc_html__( 'Share Template', 'rsvpmaker' ), esc_url( admin_url( 'edit.php?post_type=rsvpmaker&page=rsvpmaker_template_list' ) ), wp_kses( $template_options, dcarr_kses_form() ) );
 
 			submit_button( esc_html__( 'Share Template', 'rsvpmaker' ) );
 
@@ -1525,7 +1525,7 @@ function rsvpmaker_template_list() {
 
 				$url = esc_url( admin_url('edit.php?post_type=rsvpmaker&page=rsvpmaker_template_list&autorenew='.intval($template->ID)) );
 
-				printf('<p><a href="%s">%s %s</a></p>', esc_url( $url ), wp_kses_post( esc_html__( 'Auto renew', 'rsvpmaker' ) ),  esc_html($template->post_title));
+				printf('<p><a href="%s">%s %s</a></p>', esc_url( $url ), esc_html__( 'Auto renew', 'rsvpmaker' ),  esc_html($template->post_title));
 
 			}
 

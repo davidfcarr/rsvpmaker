@@ -7,8 +7,8 @@ License: GPLv2
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Requires PHP: 5.6
 Requires at least: 5.0
-Tested up to: 7.1
-Stable tag: 12.3.4.2
+Tested up to: 7.2
+Stable tag: 12.4.1
 
 Event and email marketing. Register guests and collect payment by PayPal or Stripe. Send invitations and newsletters.
 
@@ -130,6 +130,27 @@ For basic usage, you can also have a look at the [plugin homepage](http://www.rs
     Stripe, MailChimp, and Postmark under the license of their creators.
 
 == Changelog ==
+
+= 12.4.1 =
+
+* Fix for email template update authentication issue reported by Faizan Khan
+
+= 12.4.0 =
+
+* Email unsubscribe function expanded to allow recipients to unsubscribe from a particular event type without necessarily unsubscribing from all email.
+
+= 12.3.7 =
+
+* Timezone conversion update
+* Fixes to rsvp report
+
+= 12.3.6 =
+
+* Removed old captcha function. ReCaptcha is still supported.
+
+= 12.3.5 =
+
+* Move inline Javascript to external files.
 
 = 12.3.4 =
 

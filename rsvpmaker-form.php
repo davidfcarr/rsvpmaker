@@ -1148,22 +1148,6 @@ function save_replay_rsvp() {
 
 			// if permalinks are not turned on, we need to append to query string not add our own ?
 
-			if ( ! is_admin() && isset( $custom_fields['_rsvp_captcha'][0] ) && $custom_fields['_rsvp_captcha'][0] ) {
-
-				if ( ! isset( $_SESSION['captcha_key'] ) ) {
-
-					session_start();
-				}
-
-				if ( $_SESSION['captcha_key'] != md5( $_POST['captcha'] ) ) {
-
-					header( 'Location: ' . $req_uri . '&err=' . urlencode( 'security code not entered correctly! Please try again.' ) );
-
-					exit();
-
-				}
-			}
-
 			if ( ! is_admin() && ! empty( $rsvp_options['rsvp_recaptcha_site_key'] ) && ! empty( $rsvp_options['rsvp_recaptcha_secret'] ) ) {
 
 				if ( ! rsvpmaker_recaptcha_check( $rsvp_options['rsvp_recaptcha_site_key'], $rsvp_options['rsvp_recaptcha_secret'] ) ) {
@@ -1385,7 +1369,9 @@ function save_rsvp($postdata, $live = true) {
 
 		$cleanmessage = '';
 
-		if ( isset( $postdata['withdraw'] ) ) {
+		$test = ($live) ? wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION ) : true;
+		if ( $test) {
+			if ( isset( $postdata['withdraw'] ) ) {
 
 			foreach ( $postdata['withdraw'] as $withdraw_id ) {
 
@@ -1393,8 +1379,6 @@ function save_rsvp($postdata, $live = true) {
 
 			}
 		}
-		$test = ($live) ? wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION ) : true;
-		if ( $test) {
 
 			$postdata = stripslashes_deep( $postdata );
 
@@ -1454,22 +1438,6 @@ function save_rsvp($postdata, $live = true) {
 
 				$req_uri = add_query_arg('e',$rsvp['email'],get_permalink($event));
 
-			}
-
-			if ( ! is_admin() && isset( $custom_fields['_rsvp_captcha'][0] ) && $custom_fields['_rsvp_captcha'][0] ) {
-
-				if ( ! isset( $_SESSION['captcha_key'] ) ) {
-
-					session_start();
-				}
-
-				if ( $_SESSION['captcha_key'] != md5( $postdata['captcha'] ) ) {
-
-					header( 'Location: ' . $req_uri . '&err=' . urlencode( 'security code not entered correctly! Please try again.' ) );
-
-					exit();
-
-				}
 			}
 
 			if ( ! is_admin() && ! empty( $rsvp_options['rsvp_recaptcha_site_key'] ) && ! empty( $rsvp_options['rsvp_recaptcha_secret'] ) ) {
@@ -2080,7 +2048,7 @@ function rsvpmaker_basic_form( $form = '' ) {
 			echo wp_kses( do_blocks( $fpost->post_content ), dcarr_kses_form() );
 			// error_log('Displaying RSVP form for post ID: ' . $fpost->ID .' '.$fpost->post_content);
 		} else {
-			echo wp_kses_post( do_shortcode( $form ) );
+			echo wp_kses( do_shortcode( $form ), dcarr_kses_form() );
 		}
 		printf('<input type="hidden" name="rsvp_form_id" value="%s" />',esc_attr($form));
 

@@ -224,12 +224,6 @@ const RsvpmakerSettings = () => {
 			Edit: 'toggle',
 		},
 		{
-			id: 'rsvp_captcha',
-			label: __( 'Basic CAPTCHA (legacy)', 'rsvpmaker' ),
-			type: 'boolean',
-			Edit: 'toggle',
-		},
-		{
 			id: 'show_attendees',
 			label: __( 'Show Attendees', 'rsvpmaker' ),
 			type: 'boolean',
@@ -824,8 +818,8 @@ const RsvpmakerSettings = () => {
 	const isMainSite = !! Number( rsvpmaker_rest.is_main_site || 0 );
 	const recaptchaSharedFromMain = isMultisite && ! isMainSite && !! Number( rsvpmaker_rest.recaptcha_network_shared || 0 );
 	const recaptchaChildren = recaptchaSharedFromMain
-		? [ 'rsvp_captcha' ]
-		: [ 'rsvp_recaptcha_version', 'rsvp_recaptcha_site_key', 'rsvp_recaptcha_secret', 'rsvp_captcha' ];
+		? [ '' ]
+		: [ 'rsvp_recaptcha_version', 'rsvp_recaptcha_site_key', 'rsvp_recaptcha_secret' ];
 	if ( isMultisite && isMainSite ) {
 		recaptchaChildren.unshift( 'rsvp_recaptcha_network_share' );
 	}

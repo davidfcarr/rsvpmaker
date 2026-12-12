@@ -139,7 +139,6 @@ function Form(props) {
       <div><em>{rsvpmaker_rest.form_type}</em></div>
       <div>
         <RSVPMetaToggle label={__("Login required to RSVP", "rsvpmaker")} metaKey="_rsvp_login_required" eventdata={eventdata} />
-        <RSVPMetaToggle label={__("Captcha security challenge", "rsvpmaker")} metaKey="_rsvp_captcha" eventdata={eventdata} />
         <RSVPMetaToggle label={__("Show Yes/No Options on Registration Form", "rsvpmaker")} metaKey="_rsvp_yesno" eventdata={eventdata} />
         <RSVPMetaToggle label={__("Show Date and Time on Form", "rsvpmaker")} metaKey="_rsvp_form_show_date" eventdata={eventdata} />
         <MetaTextControl label={__("Maximum number of participants (0 for no limit)", "rsvpmaker")} metaKey="_rsvp_max" />

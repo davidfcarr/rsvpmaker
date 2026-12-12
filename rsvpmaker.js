@@ -282,9 +282,11 @@ if($('#rsvpformvars')) {
 		const tl = (timelord) ? timelord.value : '';
 		const rsvp_id = document.getElementById('rsvp_id');
 		const rsvp_id_val = (rsvp_id) ? rsvp_id.value.trim() : 0;
-		searchRequest = jQuery.get(email_lookup, data, function(response) {
-			renderLookupResponse(targetSelector, response, showNotFound);
-		});
+		if (email_lookup.includes('wp-json')) {
+			searchRequest = jQuery.get(email_lookup, data, function(response) {
+				renderLookupResponse(targetSelector, response, showNotFound);
+			});
+		}
 	}
 
 	$(document).on('click', '.rsvp_lookup_send_yes', function(event) {
@@ -540,18 +542,21 @@ if($('#rsvpformvars')) {
 			$( '.tz_converter' ).each(
 				function () {
 					var id              = $( this ).attr( 'id' );
-					var time            = $( this ).attr( 'time' );
-					var end             = $( this ).attr( 'end' );
-					var format          = $( this ).attr( 'format' );
-					var post_id         = $( this ).attr( 'post_id' );
-					var server_timezone = $( this ).attr( 'server_timezone' );
-					var timezone_abbrev = $( this ).attr( 'timezone_abbrev' );
-					var tz_url = $( this ).attr( 'tz_url' );
-					var nofluxbutton = $( this ).attr( 'nofluxbutton' );
+					var time            = $( this ).attr( 'data-time' );
+					var end             = $( this ).attr( 'data-end' );
+					var format          = $( this ).attr( 'data-format' );
+					var post_id         = $( this ).attr( 'data-post_id' );
+					var server_timezone = $( this ).attr( 'data-server_timezone' );
+					var timezone_abbrev = $( this ).attr( 'data-timezone_abbrev' );
+					var tz_url = $( this ).attr( 'data-tz_url' );
+					var nofluxbutton = $( this ).attr( 'data-nofluxbutton' );
 					var select          = {};
+					console.log('tz id '+id);
+					console.log(this);
 					var fluxbutton      = {};
 					if ( ! reveal ) {
 						if ( nofluxbutton ) {
+							console.log('nofluxbutton set for id '+id);
 							return;
 						}
 						$( this ).css( 'display','inline-block' );
@@ -582,6 +587,8 @@ if($('#rsvpformvars')) {
 						rsvpmaker_rest.rest_url + 'rsvpmaker/v1/flux_capacitor',
 						data,
 						function(response) {
+							console.log('flux capacitor id '+id);
+							console.log(response.content);
 							$( '#' + id ).html( response.content + ' ' );// + '<select class="timezone_options">'+response.tzoptions+'</select>');
 							select[id]               = document.createElement( "SELECT" );
 							select[id].innerHTML     = response.tzoptions;

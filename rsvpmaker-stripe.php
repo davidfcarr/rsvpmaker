@@ -178,7 +178,7 @@ function rsvpmaker_stripe_form( $vars, $show = false ) {
 	}
 
 	if(!empty($vars['paypal'])) {
-		$output .= '<p>'. esc_html__('Credit card processing by Stripe','rsvpmaker').'</p>'.rsvpmaker_paypay_button_embed($vars);
+		$output .= '<p>'. esc_html__('Credit card processing by Stripe','rsvpmaker').'</p>'.rsvpmaker_paypal_button_embed($vars);
 	}
 
 	if ( $show ) {
