@@ -10,11 +10,11 @@
 * Requires at least: 5.2
 * License:           GPL v2 or later
 * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
-* Version: 12.4.2
+* Version: 12.4.3
 */
 
 function get_rsvpversion() {
-	return '12.4.2b';
+	return '12.4.3';
 }
 
 if ( ! defined( 'RSVPMAKER_NONCE_FIELD' ) ) {

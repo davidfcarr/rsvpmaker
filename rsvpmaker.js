@@ -115,6 +115,53 @@ function detectTimezone( select ) {
 	}
 }
 
+function rsvpmakerLoadScriptOnce(src, scriptId) {
+	if (!src) {
+		return Promise.resolve();
+	}
+	if (scriptId) {
+		const existing = document.getElementById(scriptId);
+		if (existing) {
+			const existingSrc = existing.getAttribute('src') || '';
+			if (existingSrc === src) {
+				return Promise.resolve();
+			}
+			existing.remove();
+		}
+	}
+	return new Promise(function(resolve, reject) {
+		const script = document.createElement('script');
+		if (scriptId) {
+			script.id = scriptId;
+		}
+		script.src = src;
+		script.async = true;
+		script.onload = function() { resolve(); };
+		script.onerror = function() { reject(new Error('Failed to load script: ' + src)); };
+		document.head.appendChild(script);
+	});
+}
+
+function rsvpmakerInitPayPalButtonsIn(containerRoot) {
+	const root = containerRoot || document;
+	const paypalContainer = root.querySelector('[data-paypal-button]');
+	if (!paypalContainer) {
+		return Promise.resolve();
+	}
+	if (typeof initializePayPalButtons === 'function') {
+		initializePayPalButtons();
+		return Promise.resolve();
+	}
+	const sdkUrl = paypalContainer.getAttribute('data-paypal-sdk-url');
+	const initUrl = paypalContainer.getAttribute('data-paypal-init-url');
+	const sdkScriptId = 'rsvpmaker-paypal-sdk-runtime';
+	const initScriptId = 'rsvpmaker-paypal-button-runtime';
+	return rsvpmakerLoadScriptOnce(sdkUrl, sdkScriptId)
+		.then(function() {
+			return rsvpmakerLoadScriptOnce(initUrl, initScriptId);
+		});
+}
+
 const tzselect = document.querySelector('select[data-rsvpmaker-detect-timezone="1"]');
 if (tzselect) {
 	detectTimezone(tzselect);
@@ -129,6 +176,9 @@ jQuery( document ).ready(
 				}
 			}
 		);
+		rsvpmakerInitPayPalButtonsIn(document).catch(function(e) {
+			console.error(e);
+		});
 /** Begin form js */
 if($('#rsvpformvars')) {
 	const hide = $('#rsvpformvars').attr('hide');
@@ -211,7 +261,7 @@ if($('#rsvpformvars')) {
 	});
 	}
 
-		jQuery("#rsvpform").submit(function() {
+		jQuery("#rsvpform").submit(async function(event) {
 		if(is_front_end && !Number.isNaN(max_guests) && (max_guests > 0))
 			{
 			var partycount = 1;
@@ -241,8 +291,62 @@ if($('#rsvpformvars')) {
 			jQuery("#jqerror").html('<' +'div class="rsvp_validation_error">' + "Required fields left blank:\n" + leftblank + ''+'<' +'/div>');
 			return false;
 			}
-		else
+		if (!is_front_end || jQuery('input[name="replay_rsvp"]').length) {
 			return true;
+		}
+		event.preventDefault();
+		const submitButton = jQuery('#rsvpsubmit');
+		if (submitButton.data('submitting')) {
+			return false;
+		}
+		submitButton.data('submitting', true);
+		submitButton.prop('disabled', true);
+		if (window.rsvpmakerRecaptchaV3Refresh) {
+			await window.rsvpmakerRecaptchaV3Refresh();
+		}
+		const formData = new FormData(this);
+		formData.append('rsvpmaker_rest_submit', '1');
+		const submitUrl = rsvpmaker_rest.rest_url + 'rsvpmaker/v1/rsvp_submit';
+		try {
+			const response = await fetch(
+				submitUrl,
+				{
+					method: 'POST',
+					body: formData,
+					credentials: 'same-origin',
+				}
+			);
+			const payload = await response.json();
+			if (!response.ok || !payload.success) {
+				const message = payload.message ? payload.message : (payload.error ? payload.error : 'Unable to save registration.');
+				throw new Error(message);
+			}
+			if (payload.confirmation_html) {
+				jQuery('#rsvpconfirm').remove();
+				jQuery('#rsvpsection').before(payload.confirmation_html);
+				const insertedConfirmation = document.getElementById('rsvpconfirm');
+				rsvpmakerInitPayPalButtonsIn(insertedConfirmation).catch(function(e) {
+					console.error(e);
+				});
+				if (payload.state_url && window.history && window.history.replaceState) {
+					window.history.replaceState({}, '', payload.state_url);
+				}
+				jQuery('#rsvpsection').hide();
+				if (insertedConfirmation && insertedConfirmation.scrollIntoView) {
+					insertedConfirmation.scrollIntoView({ behavior: 'smooth', block: 'start' });
+				}
+			}
+			if (payload.rsvp_id) {
+				jQuery('#rsvp_id').val(payload.rsvp_id);
+			}
+		} catch (error) {
+			const message = (error && error.message) ? error.message : 'Unable to save registration.';
+			jQuery("#jqerror").html('<' +'div class="rsvp_validation_error">' + message + '<' +'/div>');
+		} finally {
+			submitButton.data('submitting', false);
+			submitButton.prop('disabled', false);
+		}
+		return false;
 	});
 
 	// Inline lookup flow: auto-check for matching RSVP, then ask before sending lookup email.

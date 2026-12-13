@@ -437,7 +437,9 @@ function rsvpmaker_paypal_button ($amount, $currency_code = 'USD', $description=
   $output .= 'data-description="' . esc_attr($description) . '" ';
   $output .= 'data-amount="' . esc_attr($amount) . '" ';
   $output .= 'data-currency="' . esc_attr($currency_code) . '" ';
-  $output .= 'data-rsvp-id="' . esc_attr($rsvp_id) . '"';
+  $output .= 'data-rsvp-id="' . esc_attr($rsvp_id) . '" ';
+  $output .= 'data-paypal-sdk-url="' . esc_url( $paypal_sdk_url ) . '" ';
+  $output .= 'data-paypal-init-url="' . esc_url( plugins_url('assets/paypal-button.js', __FILE__) ) . '"';
   if($invoice_id) {
     $output .= ' data-invoice-id="' . esc_attr($invoice_id) . '"';
   }

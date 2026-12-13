@@ -1336,7 +1336,7 @@ AND  `post_id` = %d",$wpdb->postmeta,$event);
 
 
 // Moved from rsvpmaker-util.php during cleanup
-function save_rsvp($postdata, $live = true) {
+function save_rsvp($postdata, $live = true, $return_data = false) {
 
 		global $wpdb;
 
@@ -1370,6 +1370,18 @@ function save_rsvp($postdata, $live = true) {
 		$cleanmessage = '';
 
 		$test = ($live) ? wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION ) : true;
+		if ( ! $live && $return_data ) {
+			$test = wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION );
+			if ( ! $test && ! empty( $postdata['rsvpmaker_rest_submit'] ) ) {
+				$http_referer = isset( $_SERVER['HTTP_REFERER'] ) ? esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '';
+				$home_host = wp_parse_url( home_url(), PHP_URL_HOST );
+				$referer_host = wp_parse_url( $http_referer, PHP_URL_HOST );
+				$form_referer = isset( $postdata['_wp_http_referer'] ) ? sanitize_text_field( wp_unslash( $postdata['_wp_http_referer'] ) ) : '';
+				if ( ! empty( $home_host ) && ! empty( $referer_host ) && ( strtolower( $home_host ) === strtolower( $referer_host ) ) && ! empty( $form_referer ) ) {
+					$test = true;
+				}
+			}
+		}
 		if ( $test) {
 			if ( isset( $postdata['withdraw'] ) ) {
 
@@ -1402,11 +1414,17 @@ function save_rsvp($postdata, $live = true) {
 			$event = ( ! empty( $postdata['event'] ) ) ? (int) $postdata['event'] : 0;
 
 			if ( ! $event ) {
-
+				if ( $return_data ) {
+					return array( 'success' => false, 'error' => 'Event ID not set' );
+				}
 				return 'Event ID not set';
 			}
-			if(!get_post_meta($event,'_rsvp_on'))
+			if(!get_post_meta($event,'_rsvp_on')) {
+				if ( $return_data ) {
+					return array( 'success' => false, 'error' => 'RSVP is not enabled for this event' );
+				}
 				return;
+			}
 
 			// page hasn't loaded yet, so retrieve post variables based on event
 
@@ -1444,6 +1462,14 @@ function save_rsvp($postdata, $live = true) {
 
 				if ( ! rsvpmaker_recaptcha_check( $rsvp_options['rsvp_recaptcha_site_key'], $rsvp_options['rsvp_recaptcha_secret'] ) ) {
 
+					if ( ! $live && $return_data ) {
+						return array(
+							'success'  => false,
+							'error'    => 'failed recaptcha test',
+							'redirect' => $req_uri . '&err=' . urlencode( 'failed recaptcha test' ),
+						);
+					}
+
 					header( 'Location: ' . $req_uri . '&err=' . urlencode( 'failed recaptcha test' ) );
 
 					exit();
@@ -1474,6 +1500,14 @@ function save_rsvp($postdata, $live = true) {
 
 				if ( $missing != '' ) {
 
+					if ( ! $live && $return_data ) {
+						return array(
+							'success'  => false,
+							'error'    => 'missing required fields: ' . $missing,
+							'redirect' => $req_uri . '&err=' . urlencode( 'missing required fields: ' . $missing ),
+						);
+					}
+
 					header( 'Location: ' . $req_uri . '&err=' . urlencode( 'missing required fields: ' . $missing ) );
 
 					exit();
@@ -1495,6 +1529,14 @@ function save_rsvp($postdata, $live = true) {
 
 			if ( isset( $postdata['note'] ) && preg_match_all( '/http/', $postdata['note'], $matches ) > 2 ) {
 
+				if ( ! $live && $return_data ) {
+					return array(
+						'success'  => false,
+						'error'    => 'Invalid input',
+						'redirect' => $req_uri . '&err=Invalid input',
+					);
+				}
+
 				header( 'Location: ' . $req_uri . '&err=Invalid input' );
 
 				exit();
@@ -1502,6 +1544,14 @@ function save_rsvp($postdata, $live = true) {
 			}
 
 			if ( preg_match( '|//|', implode( ' ', $rsvp ) ) ) {
+
+				if ( ! $live && $return_data ) {
+					return array(
+						'success'  => false,
+						'error'    => 'Invalid input',
+						'redirect' => $req_uri . '&err=Invalid input',
+					);
+				}
 
 				header( 'Location: ' . $req_uri . '&err=Invalid input' );
 
@@ -1515,6 +1565,14 @@ function save_rsvp($postdata, $live = true) {
 
 				if ( ! apply_filters( 'rsvmpmaker_spam_check', $rsvp['email'] ) ) {
 
+					if ( ! $live && $return_data ) {
+						return array(
+							'success'  => false,
+							'error'    => 'Invalid input.',
+							'redirect' => $req_uri . '&err=' . urlencode( 'Invalid input.' ),
+						);
+					}
+
 					header( 'Location: ' . $req_uri . '&err=' . urlencode( 'Invalid input.' ) );
 
 					exit();
@@ -1522,6 +1580,14 @@ function save_rsvp($postdata, $live = true) {
 				}
 
 				if ( ! filter_var( $rsvp['email'], FILTER_VALIDATE_EMAIL ) ) {
+
+					if ( ! $live && $return_data ) {
+						return array(
+							'success'  => false,
+							'error'    => 'Invalid email.',
+							'redirect' => $req_uri . '&err=' . urlencode( 'Invalid email.' ),
+						);
+					}
 
 					header( 'Location: ' . $req_uri . '&err=' . urlencode( 'Invalid email.' ) );
 
@@ -1768,7 +1834,7 @@ function save_rsvp($postdata, $live = true) {
 				$rsvp['payingfor'] .= '<div class="payment_details_total"><strong>= ' .$currency. number_format( $rsvp['fee_total'], 2, $rsvp_options['currency_decimal'], $rsvp_options['currency_thousands']) . "</strong></div>\n";
 			}
 
-			$rsvp_form_id = intval($postdata['rsvp_form_id']);
+			$rsvp_form_id = isset( $postdata['rsvp_form_id'] ) ? intval( $postdata['rsvp_form_id'] ) : 0;
 			$max_party_limit = ( ! is_admin() ) ? rsvpmaker_guest_party_limit_for_form( $rsvp_form_id ) : 0;
 			$basic_details = $rsvp;
 			// Remove changeable payment information from basic details before storing in serialized form
@@ -2019,9 +2085,21 @@ function save_rsvp($postdata, $live = true) {
 				header( 'Location: ' . $req_uri . '&rsvp=' . $rsvp_id .'&' . RSVPMAKER_NONCE_FIELD . '='.wp_create_nonce( RSVPMAKER_NONCE_ACTION ).'&ts='.time().'#rsvpmaker_top' );
 				exit();	
 			}
+			elseif ( $return_data ) {
+				return array(
+					'success'      => true,
+					'rsvp_id'      => (int) $rsvp_id,
+					'event_id'     => (int) $post->ID,
+					'email'        => isset( $rsvp['email'] ) ? sanitize_email( $rsvp['email'] ) : '',
+					'redirect_url' => $req_uri . '&rsvp=' . $rsvp_id . '&' . RSVPMAKER_NONCE_FIELD . '=' . wp_create_nonce( RSVPMAKER_NONCE_ACTION ) . '&ts=' . time() . '#rsvpmaker_top',
+				);
+			}
 			else {
 				return sprintf('<p><a href="%s">%s</a></p>',$req_uri . '&rsvp=' . $rsvp_id .'&ts='.time().'#rsvpmaker_top',$post->post_title);
 			}
+		}
+		if ( $return_data ) {
+			return array( 'success' => false, 'error' => 'Security check failed' );
 		}
 
 	}

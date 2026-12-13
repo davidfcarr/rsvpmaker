@@ -8,7 +8,7 @@ License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Requires PHP: 5.6
 Requires at least: 5.0
 Tested up to: 7.2
-Stable tag: 12.4.2
+Stable tag: 12.4.3
 
 Event and email marketing. Register guests and collect payment by PayPal or Stripe. Send invitations and newsletters.
 
@@ -131,6 +131,10 @@ For basic usage, you can also have a look at the [plugin homepage](http://www.rs
 
 == Changelog ==
 
+= 12.4.3 =
+
+* RSVP form submissions and updates can now be saved through a REST call without reloading the full page, while still displaying Stripe/PayPal prompts for paid events
+
 = 12.4.2 =
 
 * Improved event update to template update lifecycle (and no event schedule exception) utilities
@@ -164,124 +168,4 @@ For basic usage, you can also have a look at the [plugin homepage](http://www.rs
 = 12.3.1 =
 
 * Modified black admin bar at the top of the page to display template and related document links in the editor, as well as under Edit RSVP Event on the front end. Easier access to the improved Switch Template function.
-
-= 12.2.6 =
-
-* Sanitization fix
-
-= 12.2.5 =
-
-* Time / time zone / email reminder fixes
-
-= 12.2.2 =
-
-* Option to bypass / ignore email unsubscribes. Meant to be used in scenerios where user reports unintended unsubscribe actions and confirms they want to receive email. Bypasses sending via Postmark if the address is on a supression list.
-
-= 12.1.8 =
-
-* Email formatting and post-to-email transformation enhancements
-
-= 12.1.6 =
-
-* Email functions
-* Newsletter builder
-
-= 12.1.5 =
-
-* Ensure display of RSVPMaker modal is triggered on all new posts. Move RSVP / Event Options button out of collapsible panel.
-* Updates for WordPress 7.1
-
-= 12.1.1 =
-
-* Postmark email functions update
-* Block fine tuning
-
-= 12.1 =
-
-* QR code can be displayed as part of the RSVPMaker Date Block component. Toggle it on in the block settings if it's manually added to the body of the event post. Or display it in an ad hoc fashion by adding ?qr=1 to the end of the url.
-* Separate QR code block now allows you to put "home" in the url field as a shortcut for the home page url, "permalink" for the permalink for the post/page/event document, or a specific url.
-* Added a couple of patterns for event listings, including one with the QR code embedded.
-
-= 12.0.9 =
-
-* QR Code generator based on https://sourceforge.net/projects/phpqrcode/ for permalink or specified address. QR codes are saved as downloadable images that can be used in print promotions.
-
-= 12.0.8 =
-
-* Remove add_meta_box for iframe editor compatability
-
-= 12.0.7 =
-
-* Tools for recording "no meeting" dates (exceptions to your regular schedule) on the Create/Update screen. Use the new No Meeting block to display those dates.
-
-= 12.0.6 =
-
-* More choices for RSVP form formatting
-
-= 12.0.5 =
-
-* Improved coverage of WordPress core block support in RSVP Email using inline styles.
-
-= 12.0.4 =
-
-* Search by email or subject added to Postmark email log screen.
-* Other Postmark enhancements, including setting from address to forwardto-username@domain when replyto is set to the email of a user account.
-* Tighter checks for events no longer in the future.
-
-= 12.0.1 =
-
-* Added the ability to set custom colors in the calendar display based on event type.
-* Fixed bug that was interfering with block theme customizations.
-
-= 12.0.0 =
-
-* Made contact form formatting in editor more consistent with individual form field blocks. Adjusted display of subject field.
-* Added several patterns for different ways of displaying event listings.
-
-= 11.9.8 =
-
-* Improved functions for updating RSVPs and looking up past registrations by email
-* Fixes to PayPal integration and settings screen
-
-= 11.9.5 =
-
-* Revamped admin notices
-* Optimized blocks and other React components with code splitting (helped by Github Copilot)
-
-= 11.9.3 =
-
-* Make default confirmation message more visible in Settings screen
-* Fix required fields error in RSVP form code
-
-= 11.9 =
-
-* Code cleanup
-
-= 11.8.2 =
-
-* Revamped RSVPMaker Settings screen using the DataForm component
-* Highlighed RSVP Report on menu (yellow with a checkmark)
-
-= 11.8 =
-
-* Updated all blocks to the latest coding standards, as required in advance of WordPress 7.0
-* Added and enhanced block variations including RSVPMaker Upcoming with Cover Loop Blocks and RSVPMaker Next Event Loop Blocks. Variations on the Query Loop have been renamed with "Loop Blocks" for consistency.
-
-= 11.7.6 =
-
-* Fixing start/end time display on RSVP Events post listing
-* Fixing RSVP / Event Options links (change in core WordPress behavior)
-
-= 11.7.4 =
-
-* Fix for the guest list controls
-
-= 11.7.3 =
-
-* Changed scripts for adding and removing guests.
-
-= 11.7 =
-
-* Fix glitch with get_events_by_template function
-* Updates to Cleanup RSVPMaker tool for removing duplicate entries
 

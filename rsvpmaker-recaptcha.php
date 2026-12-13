@@ -83,14 +83,14 @@ function rsvpmaker_recaptcha_check( $siteKey, $secret ) {
 		return false;
 	}
 
-	if ( ! isset( $_POST['g-recaptcha-response'] ) ) {
+	if ( ! isset( $_POST['g-recaptcha-response'] ) && ! isset( $_REQUEST['g-recaptcha-response'] ) ) {
 
 		return false;
 
 	}
 	require_once 'recaptcha-master/src/autoload.php';
 	$recaptcha = new \ReCaptcha\ReCaptcha( $secret );
-	$token = sanitize_text_field( $_POST['g-recaptcha-response'] );
+	$token = isset( $_POST['g-recaptcha-response'] ) ? sanitize_text_field( $_POST['g-recaptcha-response'] ) : sanitize_text_field( wp_unslash( $_REQUEST['g-recaptcha-response'] ) );
 	$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( $_SERVER['REMOTE_ADDR'] ) : '';
 	$resp = $recaptcha->verify( $token, $ip );
 	if ( $resp->isSuccess() ) {

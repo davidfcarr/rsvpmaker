@@ -668,6 +668,78 @@ class RSVPMaker_Email_Lookup extends WP_REST_Controller {
 	}
 
 }
+class RSVPMaker_RSVP_Submit extends WP_REST_Controller {
+
+	public function register_routes() {
+
+		$namespace = 'rsvpmaker/v1';
+
+		$path = 'rsvp_submit';
+
+		register_rest_route(
+			$namespace,
+			'/' . $path,
+			array(
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( $this, 'get_items' ),
+					'permission_callback' => array( $this, 'get_items_permissions_check' ),
+				),
+			)
+		);
+	}
+
+	public function get_items_permissions_check( $request ) {
+		return true;
+	}
+
+	public function get_items( $request ) {
+		$postdata = wp_unslash( $_POST );
+		if ( empty( $postdata ) ) {
+			$postdata = $request->get_params();
+		}
+		if ( empty( $postdata['profile'] ) || empty( $postdata['event'] ) ) {
+			return new WP_Error( 'rsvp_submit_missing', esc_html__( 'Missing RSVP submission data.', 'rsvpmaker' ), array( 'status' => 400 ) );
+		}
+
+		ob_start();
+		$result = save_rsvp( $postdata, false, true );
+		$buffered_output = trim( ob_get_clean() );
+		if ( $buffered_output ) {
+			error_log( 'RSVPMaker REST RSVP buffered output: ' . wp_strip_all_tags( $buffered_output ) );
+		}
+		if ( ! is_array( $result ) || empty( $result['success'] ) ) {
+			$message = is_array( $result ) && ! empty( $result['error'] ) ? $result['error'] : esc_html__( 'Unable to save RSVP.', 'rsvpmaker' );
+			return new WP_Error( 'rsvp_submit_failed', $message, array( 'status' => 400 ) );
+		}
+
+		$event_id = (int) $result['event_id'];
+		$rsvp_id = (int) $result['rsvp_id'];
+		$email = sanitize_email( $result['email'] );
+		$permalink = get_permalink( $event_id );
+		$update_link = add_query_arg(
+			array(
+				'e'      => $email,
+				'update' => $rsvp_id,
+				't'      => time(),
+			),
+			$permalink
+		) . '#rsvpnow';
+
+		return new WP_REST_Response(
+			array(
+				'success'           => true,
+				'rsvp_id'           => $rsvp_id,
+				'event_id'          => $event_id,
+				'email'             => $email,
+				'state_url'         => $result['redirect_url'],
+				'update_link'       => $update_link,
+				'confirmation_html' => rsvpmaker_registration_saved_html( $event_id, $rsvp_id, $email ),
+			),
+			200
+		);
+	}
+}
 class RSVPMaker_Signed_Up extends WP_REST_Controller {
 
 	public function register_routes() {
@@ -3881,6 +3953,8 @@ add_action('rest_api_init',
 		$signed_up->register_routes();
 		$email_lookup = new RSVPMaker_Email_Lookup();
 		$email_lookup->register_routes();
+		$rsvp_submit = new RSVPMaker_RSVP_Submit();
+		$rsvp_submit->register_routes();
 		$sharedt = new RSVPMaker_Shared_Template();
 		$sharedt->register_routes();
 		$setup = new RSVPMaker_Setup();

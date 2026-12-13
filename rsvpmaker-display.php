@@ -3227,6 +3227,97 @@ function rsvp_report_this_post() {
 	return $o;
 }
 
+function rsvpmaker_get_payment_details_html( $post, $rsvprow, $profile ) {
+	global $rsvp_options;
+	$payment_details = '';
+
+	$details = rsvp_row_to_profile( $rsvprow );
+	if ( ! rsvpmaker_event_has_pricing( $post->ID ) || empty( $details['fee_total'] ) ) {
+		return $payment_details;
+	}
+
+	$rsvp_id = (int) $rsvprow['id'];
+	$invoice_id = (int) get_post_meta( $post->ID, '_open_invoice_' . $rsvp_id, true );
+	$paid = floatval( $details['amountpaid'] );
+	$charge = floatval( $details['owed'] );
+
+	if ( $invoice_id ) {
+		update_post_meta( $post->ID, '_invoice_' . $rsvp_id, $charge );
+	} else {
+		$invoice_id = 'rsvp' . add_post_meta( $post->ID, '_invoice_' . $rsvp_id, $charge );
+		add_post_meta( $post->ID, '_open_invoice_' . $rsvp_id, $invoice_id );
+	}
+
+	$payment_details .= '<div class="payment_details"><strong>' . esc_html__( 'Event Fees', 'rsvpmaker' ) . '</strong> <div class="payment_details_itemized">' . wp_kses_post( $details['payingfor'] ) . '</div></div>';
+	$payment_details .= '<p><em>' . esc_html__( 'If you update your RSVP, your total will be recalculated and prior payments will be credited before showing any new balance due.', 'rsvpmaker' ) . '</em></p>';
+
+	if ( $charge != $details['fee_total'] ) {
+		$payment_details .= '<p><strong>' . esc_html__( 'Previously Paid', 'rsvpmaker' ) . ' ' . number_format( $paid, 2, $rsvp_options['currency_decimal'], $rsvp_options['currency_thousands'] ) . ' ' . $rsvp_options['paypal_currency'] . '</strong></p>';
+		$payment_details .= '<p><strong>' . esc_html__( 'Balance Owed', 'rsvpmaker' ) . ' ' . number_format( $charge, 2, $rsvp_options['currency_decimal'], $rsvp_options['currency_thousands'] ) . ' ' . $rsvp_options['paypal_currency'] . '</strong></p>';
+	}
+
+	if ( $charge > 0 ) {
+		$gateway = get_rsvpmaker_payment_gateway();
+		if ( $gateway && $gateway != 'Cash or Custom' ) {
+			$payment_details = '<p>To complete your registration, please pay now.</p><div id="rsvp_payment_details_prompt">' . $payment_details . '</div>';
+		}
+
+		$currency = get_post_meta( $post->ID, '_rsvp_currency', true );
+		if ( empty( $currency ) ) {
+			$currency = $rsvp_options['paypal_currency'];
+		}
+
+		if ( $gateway == 'Stripe' ) {
+			$rsvprow['amount'] = $charge;
+			$rsvprow['rsvp_id'] = $rsvp_id;
+			$rsvprow['currency'] = strtolower( $currency );
+			$payment_details .= rsvpmaker_to_stripe( $rsvprow );
+		} elseif ( $gateway == 'Both Stripe and PayPal' ) {
+			$rsvprow['amount'] = $charge;
+			$rsvprow['rsvp_id'] = $rsvp_id;
+			$rsvprow['currency'] = strtolower( $currency );
+			$payment_details .= rsvpmaker_to_stripe( $rsvprow );
+			$payment_details .= '<p>' . esc_html__( 'Credit card processing by Stripe', 'rsvpmaker' ) . '</p>';
+			$payment_details .= '<p>' . esc_html__( 'Or pay with PayPal', 'rsvpmaker' ) . '</p>';
+			$payment_details .= rsvpmaker_paypal_button( $charge, $currency, $post->post_title, array( 'rsvp' => $rsvp_id, 'event' => $post->ID, 'is_gift_certificate' => ! empty( $profile['is_gift_certificate'] ) ) );
+		} elseif ( $gateway == 'Stripe via WP Simple Pay' ) {
+			$payment_details .= '<p>' . do_shortcode( '[stripe amount="' . ( $charge * 100 ) . '" description="' . htmlentities( $post->post_title ) . ' ' .  esc_html( $details['payingfor'] ) . '" ]' ) . '</p>';
+		} elseif ( $gateway == 'Cash or Custom' ) {
+			ob_start();
+			do_action( 'rsvpmaker_cash_or_custom', $charge, $invoice_id, $rsvp_id, $details, $profile, $post );
+			$payment_details .= ob_get_clean();
+		} elseif ( $gateway == 'PayPal REST API' ) {
+			$payment_details .= rsvpmaker_paypal_button( $charge, $currency, $post->post_title, array( 'rsvp' => $rsvp_id, 'event' => $post->ID, 'is_gift_certificate' => ! empty( $profile['is_gift_certificate'] ) ) );
+		}
+	}
+
+	return $payment_details;
+}
+
+function rsvpmaker_registration_saved_html( $event_id, $rsvp_id, $email = '' ) {
+	global $wpdb;
+	$post = get_post( (int) $event_id );
+	if ( empty( $post ) ) {
+		return '';
+	}
+
+	$sql = $wpdb->prepare( 'SELECT * FROM %i WHERE id=%d AND event=%d', $wpdb->prefix . 'rsvpmaker', (int) $rsvp_id, (int) $event_id );
+	if ( ! empty( $email ) ) {
+		$sql = $wpdb->prepare( 'SELECT * FROM %i WHERE id=%d AND event=%d AND email=%s', $wpdb->prefix . 'rsvpmaker', (int) $rsvp_id, (int) $event_id, sanitize_email( $email ) );
+	}
+	$rsvprow = $wpdb->get_row( $sql, ARRAY_A );
+	if ( empty( $rsvprow ) ) {
+		return '';
+	}
+
+	$profile = rsvp_row_to_profile( $rsvprow );
+	$payment_details = rsvpmaker_get_payment_details_html( $post, $rsvprow, $profile );
+	$rsvp_confirm = rsvp_get_confirm( $post->ID );
+	$rsvpconfirm = $rsvp_confirm . rsvpmaker_guestparty( (int) $rsvprow['id'], true );
+
+	return '<div id="rsvpconfirm"><h3>' . esc_html__( 'Registration Saved', 'rsvpmaker' ) . "</h3>\n" . $payment_details . $rsvpconfirm . '</div>';
+}
+
 
 // Moved from rsvpmaker-util.php during cleanup
 function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
@@ -3420,84 +3511,7 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 			$rsvpconfirm .= '<div class="rsvpdetails"><p>' . esc_html__( 'Your RSVP', 'rsvpmaker' ) . ": $answer</p>\n";
 
 			$profile = $details = rsvp_row_to_profile( $rsvprow );
-			if ( rsvpmaker_event_has_pricing( $post->ID ) && isset( $details['fee_total'] ) && $details['fee_total'] ) {
-
-				$payment_details = '';
-
-				$invoice_id = (int) get_post_meta( $post->ID, '_open_invoice_' . $rsvp_id, true );
-
-				$paid = floatval($details['amountpaid']);
-
-				$charge = floatval($details['owed']);
-
-				$price_display = ( $charge == $details['fee_total'] ) ? $details['fee_total'] : $details['fee_total'] . ' - ' . $paid . ' = ' . $charge;
-
-				if ( $invoice_id ) {
-
-					update_post_meta( $post->ID, '_invoice_' . $rsvp_id, $charge );
-
-				} else {
-
-					$invoice_id = 'rsvp' . add_post_meta( $post->ID, '_invoice_' . $rsvp_id, $charge );
-
-					add_post_meta( $post->ID, '_open_invoice_' . $rsvp_id, $invoice_id );
-
-				}
-
-				$payment_details .= '<div class="payment_details"><strong>' . esc_html__( 'Event Fees', 'rsvpmaker' ) . '</strong> <div class="payment_details_itemized">' . wp_kses_post( $details['payingfor'] ) . '</div></div>';
-				$payment_details .= '<p><em>' . esc_html__( 'If you update your RSVP, your total will be recalculated and prior payments will be credited before showing any new balance due.', 'rsvpmaker' ) . '</em></p>';
-
-				if ( $charge != $details['fee_total'] ) {
-
-					$payment_details .= '<p><strong>' . esc_html__( 'Previously Paid', 'rsvpmaker' ) . ' ' . number_format( $paid, 2, $rsvp_options['currency_decimal'], $rsvp_options['currency_thousands'] ) . ' ' . $rsvp_options['paypal_currency'] . '</strong></p>';
-
-					$payment_details .= '<p><strong>' . esc_html__( 'Balance Owed', 'rsvpmaker' ) . ' ' . number_format( $charge, 2, $rsvp_options['currency_decimal'], $rsvp_options['currency_thousands'] ) . ' ' . $rsvp_options['paypal_currency'] . '</strong></p>';
-
-				}
-
-				if ( $charge > 0 ) {
-
-					$gateway = get_rsvpmaker_payment_gateway();
-					if($gateway && $gateway != 'Cash or Custom')
-						$payment_details = '<p>To complete your registration, please pay now.</p><div id="rsvp_payment_details_prompt">'.$payment_details.'</div>';
-
-					$currency = get_post_meta($post->ID,'_rsvp_currency',true);
-					if(empty($currency))
-						$currency = $rsvp_options['paypal_currency'];
-
-					if ( $gateway == 'Stripe' ) {
-						$rsvprow['amount'] = $charge;
-						$rsvprow['rsvp_id'] = $rsvp_id;
-						$rsvprow['currency'] = strtolower($currency);
-						$payment_details .= rsvpmaker_to_stripe( $rsvprow );
-					} 
-					elseif ( $gateway == 'Both Stripe and PayPal' ) {
-						$rsvprow['amount'] = $charge;
-						$rsvprow['rsvp_id'] = $rsvp_id;
-						$rsvprow['currency'] = strtolower($currency);
-						$payment_details .= rsvpmaker_to_stripe( $rsvprow );
-						$payment_details .= '<p>'. esc_html__('Credit card processing by Stripe','rsvpmaker').'</p>';
-						$payment_details .= '<p>'. esc_html__('Or pay with PayPal','rsvpmaker').'</p>';
-						$payment_details .= rsvpmaker_paypal_button( $charge, $currency, $post->post_title, array('rsvp'=>$rsvp_id,'event' => $post->ID,'is_gift_certificate' => !empty($profile['is_gift_certificate'])) );
-					} 
-					elseif ( $gateway == 'Stripe via WP Simple Pay' ) {
-
-						$payment_details .= '<p>' . do_shortcode( '[stripe amount="' . ( $charge * 100 ) . '" description="' . htmlentities( $post->post_title ) . ' ' .  esc_html( $details['payingfor'] ) . '" ]' ) . '</p>';
-
-					} elseif ( $gateway == 'Cash or Custom' ) {
-
-						ob_start();
-
-						do_action( 'rsvpmaker_cash_or_custom', $charge, $invoice_id, $rsvp_id, $details, $profile, $post );
-
-						$payment_details .= ob_get_clean();
-
-					} elseif ( $gateway == 'PayPal REST API' ) {
-						$payment_details .= rsvpmaker_paypal_button( $charge, $currency, $post->post_title, array('rsvp'=>$rsvp_id,'event' => $post->ID, 'is_gift_certificate' => !empty($profile['is_gift_certificate'])) );
-
-					}					
-				}
-			}
+			$payment_details = rsvpmaker_get_payment_details_html( $post, $rsvprow, $profile );
 
 			if ( ! isset( $_GET['rsvp'] ) ) {
 

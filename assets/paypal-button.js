@@ -16,6 +16,10 @@ function initializePayPalButtons() {
   const containers = document.querySelectorAll('[data-paypal-button]');
   
   containers.forEach(function(container) {
+    if (container.dataset.paypalInitialized === '1') {
+      return;
+    }
+
     const config = {
       verifyUrl: container.dataset.verifyUrl,
       txCode: container.dataset.txCode,
@@ -47,6 +51,7 @@ function initializePayPalButtons() {
     }
     
     try {
+      container.dataset.paypalInitialized = '1';
       paypal.Buttons({
         createOrder: function(data, actions) {
           return actions.order.create({
