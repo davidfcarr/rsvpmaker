@@ -1825,7 +1825,7 @@ function rsvp_template_checkboxes( $t ) {
 				// $sametime_events
 				$mod        .= rsvpmaker_sametime( $sched->datetime, $sched->ID );
 				$hwarn = ($holiday_check) ? $holiday_check['hwarn'] : '';
-				$updatelist .= sprintf( '<p class="%s"><input type="checkbox" title="Overwrite" name="update_from_template[]" value="%s"  class="%s" /><em>%s</em> %s <span class="updatedate">%s</span> %s %s %s <a href="%s">%s</a></p>', esc_attr( $a ), esc_attr( $sched->postID ), esc_attr( $class ), esc_html__( 'Update', 'rsvpmaker' ),  esc_html( $sched->post_title . $ifdraft ), $fulldate, $hwarn, $mod, $timechange, esc_url( get_edit_post_link( $sched->postID ) ), esc_html__( 'Edit', 'rsvpmaker' ) );
+				$updatelist .= sprintf( '<p class="%s"><input type="checkbox" title="Overwrite" name="update_from_template[]" value="%s"  class="%s" /><em>%s</em> %s <span class="updatedate">%s</span> %s %s %s <a href="%s">%s</a></p>', esc_attr( $a ), esc_attr( $sched->postID ), esc_attr( $class ), esc_html__( 'Update', 'rsvpmaker' ),  wp_kses_post( $sched->post_title . $ifdraft ), $fulldate, $hwarn, $mod, $timechange, esc_url( get_edit_post_link( $sched->postID ) ), esc_html__( 'Edit', 'rsvpmaker' ) );
 				if ( $c ) {
 					$updatelist .= sprintf( '<p class="correction" style="margin-left: 10px"><input type="checkbox" name="correct_date[%d]" value="%s" /> Correct Date to %s ? <span style="color:red">Does not match template schedule</span>.</p>', $sched->postID, esc_attr( rsvpmaker_date('Y-m-d H:i:s',$c, $template_timezone) ),  esc_html( rsvpmaker_date('F d, Y',$c, $template_timezone) ) );
 				}
@@ -2129,11 +2129,18 @@ function rsvp_template_checkboxes( $t ) {
 
 		if ( current_user_can( 'edit_rsvpmakers' ) ) {
 
+			if(isset($_GET['nomeeting'])) {
+				$nomeeting_id = intval($_GET['nomeeting']);
+				$nomeeting_event = get_rsvpmaker_event( $nomeeting_id );
+				if($nomeeting_event) {
+					$nomeeting = sprintf( '<option value="%d">%s</option>', $nomeeting_id, esc_html( $nomeeting_event->post_title.' '.rsvpmaker_date('F j, Y', $nomeeting_event->ts_start) ) ).$nomeeting;
+				}
+			}
+
 			$form_html = sprintf(
 				'<div class="group_add_date"><br />
 
-<form method="post" action="%s">
-
+<form method="post" action="%s" id="no-meeting-form">
 <h3>%s:</h3>
 <p>%s</p>
 %s: <select name="nomeeting">%s</select>

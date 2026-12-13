@@ -3310,6 +3310,9 @@ function rsvpmaker_row_actions( $actions, WP_Post $post ) {
 		}
 		if($post->post_type == 'rsvpmaker') {
 			$actions['switch_template'] = sprintf('<a href="%s">%s</a>', esc_url( admin_url('edit.php?post_type=rsvpmaker&page=rsvpmaker_template_list&apply_target='). $post->ID . '#applytemplate' ),  esc_html__( 'Switch Template','rsvpmaker'));
+			$template_id = get_post_meta( $post->ID, '_meet_recur', true );
+			if($template_id)
+				$actions['no_meeting'] = sprintf('<a href="%s">%s</a>', esc_url( admin_url('edit.php?post_type=rsvpmaker&page=rsvpmaker_template_list&t='). $template_id .'&nomeeting='. $post->ID .'#no-meeting-form' ),  esc_html__( 'No meeting (exception to schedule)','rsvpmaker'));
 		}
 		if(($post->post_type == 'rsvpmaker') || ($post->post_type == 'rsvpmaker_template'))
 			$actions['copy_to_template'] = sprintf('<a href="%s">%s</a>',esc_url(admin_url('?copy_to_rsvp_template=').$post->ID), esc_html__( 'Copy to New Template','rsvpmaker'));

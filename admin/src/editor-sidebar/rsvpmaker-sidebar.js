@@ -196,7 +196,7 @@ wp.plugins.registerPlugin( 'rsvpmaker-sidebar-postpublish', {
 if(rsvpmaker_rest.template_url != '') {
 	wp.data.dispatch('core/notices').createNotice(
 		'info', // Can be one of: success, info, warning, error.
-			__('You are editing one event in a series defined by a template. To make changes you can apply to the whole series of events, switch to editing the template.'), // Text string to display.
+			__('You are editing one event in a series defined by a template. To make changes you can apply to the whole series of events, switch to editing the template. You can also update the template based on your changes to this event.'), // Text string to display.
 			{
 				id: 'rsvptemplateedit', //assigning an ID prevents the notice from being added repeatedly
 				isDismissible: true, // Whether the user can dismiss the notice.
@@ -208,7 +208,7 @@ if(rsvpmaker_rest.template_url != '') {
 					},
 					...(rsvpmaker_rest.override_template_url && rsvpmaker_rest.override_template_url != '' ? [{
 						url: rsvpmaker_rest.override_template_url,
-						label: __('Update template and related events'),
+						label: __('Copy to template and related events'),
 					}] : []),
 				]
 			}
@@ -258,6 +258,13 @@ if(rsvpmaker_rest.post_type == 'rsvpmaker_template') {
 		wasPreviewingPost = isPreviewingPost;
 
 		if ( shouldTriggerTemplateNotice ) {
+	const currentPostId = wp.data.select( 'core/editor' ).getCurrentPostId();
+	const projectedUrl = (rsvpmaker_rest.projected_url && rsvpmaker_rest.projected_url != '')
+		? rsvpmaker_rest.projected_url
+		: ((rsvpmaker_rest.admin_url && currentPostId) ? `${rsvpmaker_rest.admin_url}edit.php?post_type=rsvpmaker&page=rsvpmaker_template_list&t=${currentPostId}` : '');
+	if(!projectedUrl) {
+		return;
+	}
 
 	wp.data.dispatch('core/notices').createNotice(
 	'success', // Can be one of: success, info, warning, error.
@@ -268,7 +275,7 @@ if(rsvpmaker_rest.post_type == 'rsvpmaker_template') {
 		// Any actions the user can perform.
 		actions: [
 			{
-				url: rsvpmaker_rest.projected_url,
+				url: projectedUrl,
 				label: __('Go to Create/Update screen'),
 			}
 		]
@@ -285,7 +292,7 @@ wp.data.dispatch('core/notices').createNotice(
 		type: 'snackbar',
 		actions: [
 			{
-				url: rsvpmaker_rest.projected_url,
+				url: projectedUrl,
 				label: __('Go to Create/Update screen'),
 			}
 		]
@@ -315,21 +322,36 @@ if(rsvpmaker_rest.post_type == 'rsvpmaker') {
 			wasPreviewingPost = isPreviewingPost;
 
 			if ( shouldTriggerTemplateOverrideNotice ) {
+		const permalink = wp.data.select( 'core/editor' ).getPermalink();
 		wp.data.dispatch('core/notices').createNotice(
-		'success', // Can be one of: success, info, warning, error.
-		__('Option: update the template and related events to match your changes.'), // Text string to display.
-		{
-			id: 'rsvptemplateovernide', //assigning an ID prevents the notice from being added repeatedly
-			isDismissible: true, // Whether the user can dismiss the notice.
-			// Any actions the user can perform.
-			type: 'snackbar',
-			actions: [
-				{
-					url: rsvpmaker_rest.override_template_url,
-					label: __('Update template'),
-				}
-			]
-		}
+			'success', // Can be one of: success, info, warning, error.
+			__('Event updated.'), // Text string to display.
+			{
+				id: 'rsvptemplateviewupdated', // assigning an ID prevents the notice from being added repeatedly
+				isDismissible: true, // Whether the user can dismiss the notice.
+				type: 'snackbar',
+				actions: [
+					{
+						url: permalink,
+						label: __('View updated event'),
+					}
+				]
+			}
+		);
+		wp.data.dispatch('core/notices').createNotice(
+			'success', // Can be one of: success, info, warning, error.
+			__('Option: make your changes to this event the new standard.'), // Text string to display.
+			{
+				id: 'rsvptemplateovernide', // assigning an ID prevents the notice from being added repeatedly
+				isDismissible: true, // Whether the user can dismiss the notice.
+				type: 'snackbar',
+				actions: [
+					{
+						url: rsvpmaker_rest.override_template_url,
+						label: __('Copy to template'),
+					}
+				]
+			}
 		);
 			}
 	} );
