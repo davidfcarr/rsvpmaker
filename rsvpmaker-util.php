@@ -3975,6 +3975,25 @@ function rsvpmaker_can_modify_rsvp( $target_id, $event_id, $key = null ) {
 }
 
 /**
+ * True only if $key (a signed link key) authorizes this row; ignores login state.
+ * Used to stand in for a stale/cached nonce on update submissions: the key is a stronger credential.
+ */
+function rsvpmaker_key_grants_access( $target_id, $event_id, $key ) {
+	global $wpdb;
+	$target_id = (int) $target_id;
+	$event_id  = (int) $event_id;
+	if ( ! $target_id || ! $event_id || empty( $key ) ) {
+		return false;
+	}
+	$row = $wpdb->get_row( $wpdb->prepare( 'SELECT id, event, master_rsvp FROM %i WHERE id=%d', $wpdb->prefix . 'rsvpmaker', $target_id ) );
+	if ( ! $row || (int) $row->event !== $event_id ) {
+		return false;
+	}
+	$root = $row->master_rsvp ? (int) $row->master_rsvp : (int) $row->id;
+	return rsvpmaker_update_key_valid( $root, $event_id, $key );
+}
+
+/**
  * Set the key cookie for a just-saved RSVP so returning visitors can update it.
  */
 function rsvpmaker_set_key_cookie( $rsvp_id, $event_id ) {

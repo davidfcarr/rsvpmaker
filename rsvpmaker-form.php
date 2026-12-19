@@ -1389,6 +1389,23 @@ function save_rsvp($postdata, $live = true, $return_data = false) {
 				}
 			}
 		}
+		// Updating an existing RSVP: a valid signed key replaces a stale or cached nonce.
+		if ( ! $test && $rsvp_id && ! empty( $postdata['rsvp_key'] ) ) {
+			$key_event = isset( $postdata['event'] ) ? (int) $postdata['event'] : 0;
+			$key_value = sanitize_text_field( wp_unslash( $postdata['rsvp_key'] ) );
+			$key_ok    = rsvpmaker_key_grants_access( $rsvp_id, $key_event, $key_value );
+			if ( $key_ok && ! empty( $postdata['withdraw'] ) ) {
+				foreach ( (array) $postdata['withdraw'] as $wid ) {
+					if ( ! rsvpmaker_key_grants_access( (int) $wid, $key_event, $key_value ) ) {
+						$key_ok = false;
+						break;
+					}
+				}
+			}
+			if ( $key_ok ) {
+				$test = true;
+			}
+		}
 		if ( $test) {
 			// Existing rows may be modified only by an organizer, the logged-in owner, or a holder of the signed key.
 			$guard_event = isset( $postdata['event'] ) ? (int) $postdata['event'] : 0;
