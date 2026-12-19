@@ -3387,7 +3387,7 @@ if(!strpos($rsvp_options["time_format"],'T') )
 
 function ajax_rsvpmaker_date_handler() {
 	$post_id = (int) $_REQUEST['post_id'];
-	if(!$post_id)
+	if(!$post_id || !current_user_can('edit_post', $post_id))
 		wp_die();
 	if(isset($_REQUEST['date']))
 	{
