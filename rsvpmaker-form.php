@@ -2133,6 +2133,11 @@ function save_rsvp($postdata, $live = true, $return_data = false) {
 
 				if($live)
 				rsvp_notifications_via_template( $rsvp, $rsvp_to, $rsvpdata );
+				// Form submitted over REST ($live is false but data is returned to the browser): send the same
+				// organizer notification and registrant confirmation as the traditional form POST.
+				if ( ! $live && $return_data ) {
+					rsvp_notifications_via_template( $rsvp, $rsvp_to, $rsvpdata );
+				}
 
 			}
 
