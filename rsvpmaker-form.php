@@ -1379,7 +1379,7 @@ function save_rsvp($postdata, $live = true, $return_data = false) {
 		$test = ($live) ? wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION ) : true;
 		if ( ! $live && $return_data ) {
 			$test = wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION );
-			if ( ! $test && ! empty( $postdata['rsvpmaker_rest_submit'] ) && empty( $postdata['rsvp_id'] ) && empty( $postdata['withdraw'] ) ) { // Referer is sender-controlled: new registrations only
+			if ( ! $test && ! empty( $postdata['rsvpmaker_rest_submit'] ) && empty( $rsvp_id ) && empty( $postdata['withdraw'] ) ) { // Referer is sender-controlled: new registrations only
 				$http_referer = isset( $_SERVER['HTTP_REFERER'] ) ? esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '';
 				$home_host = wp_parse_url( home_url(), PHP_URL_HOST );
 				$referer_host = wp_parse_url( $http_referer, PHP_URL_HOST );
