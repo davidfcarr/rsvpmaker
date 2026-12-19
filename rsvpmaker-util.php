@@ -3902,6 +3902,88 @@ function rsvpmaker_default_gateway_check( $chosen_gateway ) {
 
 	}
 }
+/**
+ * Signed key for RSVP update/copy links. Deterministic HMAC of event + master RSVP id,
+ * so links can be regenerated in any email without storing anything.
+ */
+function rsvpmaker_update_key( $rsvp_id, $event_id ) {
+	return substr( hash_hmac( 'sha256', 'rsvp-update|' . (int) $event_id . '|' . (int) $rsvp_id, wp_salt( 'auth' ) ), 0, 32 );
+}
+
+/**
+ * True if $key is valid for this master RSVP row and the event ended no more than
+ * the grace period ago (default 30 days; filter rsvpmaker_update_key_grace).
+ */
+function rsvpmaker_update_key_valid( $rsvp_id, $event_id, $key ) {
+	if ( ! $rsvp_id || ! $event_id || ! is_string( $key ) || '' === $key ) {
+		return false;
+	}
+	if ( ! hash_equals( rsvpmaker_update_key( $rsvp_id, $event_id ), $key ) ) {
+		return false;
+	}
+	$event = get_rsvpmaker_event( $event_id );
+	$end   = ( $event && ! empty( $event->ts_end ) ) ? (int) $event->ts_end : 0;
+	$grace = (int) apply_filters( 'rsvpmaker_update_key_grace', 30 * DAY_IN_SECONDS );
+	return ( ! $end || time() < $end + $grace );
+}
+
+/**
+ * Key supplied with the current request: URL/form value first, then key cookie.
+ */
+function rsvpmaker_request_key( $event_id = 0 ) {
+	if ( ! empty( $_REQUEST['k'] ) ) {
+		return sanitize_text_field( wp_unslash( $_REQUEST['k'] ) );
+	}
+	if ( ! empty( $_REQUEST['rsvp_key'] ) ) {
+		return sanitize_text_field( wp_unslash( $_REQUEST['rsvp_key'] ) );
+	}
+	$cookie = 'rsvp_key_' . (int) $event_id;
+	return isset( $_COOKIE[ $cookie ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ $cookie ] ) ) : '';
+}
+
+/**
+ * Can the current requester read/modify this RSVP row (which may be a guest row)?
+ * Allowed: organizers, the logged-in user whose email is on the row, or a holder of a valid key.
+ */
+function rsvpmaker_can_modify_rsvp( $target_id, $event_id, $key = null ) {
+	global $wpdb;
+	$target_id = (int) $target_id;
+	$event_id  = (int) $event_id;
+	if ( ! $target_id || ! $event_id ) {
+		return false;
+	}
+	$row = $wpdb->get_row( $wpdb->prepare( 'SELECT id, event, email, master_rsvp FROM %i WHERE id=%d', $wpdb->prefix . 'rsvpmaker', $target_id ) );
+	if ( ! $row || (int) $row->event !== $event_id ) {
+		return false;
+	}
+	if ( is_user_logged_in() ) {
+		global $rsvp_options;
+		$organizer_cap = ( ! empty( $rsvp_options['report_security'] ) ) ? $rsvp_options['report_security'] : 'edit_others_rsvpemails';
+		if ( current_user_can( 'edit_others_rsvpemails' ) || current_user_can( $organizer_cap ) ) {
+			return true;
+		}
+		$user = wp_get_current_user();
+		if ( $row->email && $user->user_email && 0 === strcasecmp( $row->email, $user->user_email ) ) {
+			return true;
+		}
+	}
+	$root = $row->master_rsvp ? (int) $row->master_rsvp : (int) $row->id;
+	if ( null === $key ) {
+		$key = rsvpmaker_request_key( $event_id );
+	}
+	return rsvpmaker_update_key_valid( $root, $event_id, $key );
+}
+
+/**
+ * Set the key cookie for a just-saved RSVP so returning visitors can update it.
+ */
+function rsvpmaker_set_key_cookie( $rsvp_id, $event_id ) {
+	if ( headers_sent() || empty( $rsvp_id ) || empty( $event_id ) ) {
+		return;
+	}
+	setcookie( 'rsvp_key_' . (int) $event_id, rsvpmaker_update_key( $rsvp_id, $event_id ), time() + ( 60 * 60 * 24 * 90 ), '/', sanitize_text_field( $_SERVER['SERVER_NAME'] ) );
+}
+
 function get_rsvp_id( $email = '' ) {
 	global $post, $wpdb, $email_context;
 	$rsvp_id = 0;
@@ -3912,7 +3994,7 @@ function get_rsvp_id( $email = '' ) {
 	} elseif ( isset( $_COOKIE[ 'rsvp_for_' . $post->ID ] ) && ! $email_context ) {
 		$rsvp_id = (int) $_COOKIE[ 'rsvp_for_' . $post->ID ];
 	} elseif ( is_user_logged_in() && ! empty( $email ) ) {
-		$sql = $wpdb->prepare("SELECT id FROM %i WHERE email LIKE %s AND event=%d ORDER BY id DESC",$wpdb->prefix . 'rsvpmaker',$email,$post->ID);
+		$sql = $wpdb->prepare("SELECT id FROM %i WHERE LOWER(email) = LOWER(%s) AND event=%d ORDER BY id DESC",$wpdb->prefix . 'rsvpmaker',$email,$post->ID);
 		$rsvp_id = (int) $wpdb->get_var( $sql );
 	}
 	return $rsvp_id;
@@ -5860,7 +5942,7 @@ function rsvpmaker_guestparty($rsvp_id, $master = false, $receipt = false) {
 
 				$guestparty .= '<p style="color:red;"><strong>Owed: '.$currency.number_format($row['owed'],2).'</strong></p>';
 
-				$payurl = add_query_arg(array('rsvp'=>$rsvp_id,'e'=>$row['email']),get_permalink($row['event']));
+				$payurl = add_query_arg(array('rsvp'=>$rsvp_id,'e'=>$row['email'],'k'=>rsvpmaker_update_key($rsvp_id,$row['event'])),get_permalink($row['event']));
 				$gateway = get_rsvpmaker_payment_gateway();
 
 				if(empty($gateway) || 'Cash or Custom' == $gateway)
@@ -5877,7 +5959,7 @@ function rsvpmaker_guestparty($rsvp_id, $master = false, $receipt = false) {
 
 		if($row['event'])
 
-			$guestparty .= sprintf('<p class="noprint"><a class="wp-block-button__link" style="background-color: green;" href="%s#rsvpnow">%s</a></p>', esc_url(add_query_arg(array('update'=>$rsvp_id,'e'=>urlencode($row['email']),'t'=>time()),get_permalink($row['event']))), esc_html__('Update RSVP','rsvpmaker'));
+			$guestparty .= sprintf('<p class="noprint"><a class="wp-block-button__link" style="background-color: green;" href="%s#rsvpnow">%s</a></p>', esc_url(add_query_arg(array('update'=>$rsvp_id,'e'=>urlencode($row['email']),'t'=>time(),'k'=>rsvpmaker_update_key($rsvp_id,$row['event'])),get_permalink($row['event']))), esc_html__('Update RSVP','rsvpmaker'));
 
 		if(isset($row['gift_certificate']))
 

@@ -1620,7 +1620,7 @@ $recipients = array();
 $count = 0;
 foreach($emails as $email)
 	{
-	$sql = $wpdb->prepare( 'SELECT * FROM %i WHERE email LIKE %s AND event=%d',$wpdb->prefix . 'rsvpmaker', $email, $event );
+	$sql = $wpdb->prepare( 'SELECT * FROM %i WHERE LOWER(email) = LOWER(%s) AND event=%d',$wpdb->prefix . 'rsvpmaker', $email, $event );
 	$row = $wpdb->get_row( $sql );
 	if($row && 'exclude' == $rule)
 		continue;
@@ -3957,6 +3957,7 @@ $notification_body = str_replace('[rsvpdetails]',$details,$notification_body);
 
 $url = get_permalink($rsvp['event']);
 $url = add_query_arg('rsvp',$rsvp['id'],$url);
+$url = add_query_arg('k',rsvpmaker_update_key($rsvp['id'],$rsvp['event']),$url);
 $url = add_query_arg('e',$rsvp['email'],$url);
 
 $notification_body = str_replace('[rsvpupdate]',sprintf('<a href="%s">Complete Registration</a>',$url),$notification_body);
@@ -5769,7 +5770,7 @@ function rsvpmaker_guest_list_add($email, $first_name = '', $last_name='', $segm
 	$output = '';
 	$id = $exists = $confirmed = 0;
 	$table = rsvpmaker_guest_list_table();
-	$sql = $wpdb->prepare("SELECT * FROM %i where email LIKE %s",$table,$email);
+	$sql = $wpdb->prepare("SELECT * FROM %i where LOWER(email) = LOWER(%s)",$table,$email);
 	$row = $wpdb->get_row($sql);
 	$is_problem = rsvpmail_is_problem($email);
 	if(!empty($row)) {
@@ -6192,19 +6193,19 @@ function rsvpmaker_email_upload_to_array($segment = '') {
 function rsvpmaker_email_to_name($to) {
 	$name = '';
 	global $wpdb;
-	$sql = $wpdb->prepare("select display_name from %i WHERE user_email LIKE %s ",$wpdb->users,$to);
+	$sql = $wpdb->prepare("select display_name from %i WHERE LOWER(user_email) = LOWER(%s) ",$wpdb->users,$to);
 	$name .= $wpdb->get_var($sql);
 	if(!empty($name)) {
 		return $name;
 	}
-	$sql = $wpdb->prepare("select * from %i WHERE email LIKE %s ",$wpdb->prefix."rsvpmaker",$to);
+	$sql = $wpdb->prepare("select * from %i WHERE LOWER(email) = LOWER(%s) ",$wpdb->prefix."rsvpmaker",$to);
 	$row = $wpdb->get_row($sql);
 	if(!empty($row->first) || !empty($row->last)) {
 		$name .= $row->first.' '.$row->last;
 		return $name;
 	}
 	$table = rsvpmaker_guest_list_table();
-	$sql = $wpdb->prepare("select * from %i WHERE email LIKE %s ",$table,$to);
+	$sql = $wpdb->prepare("select * from %i WHERE LOWER(email) = LOWER(%s) ",$table,$to);
 	$row = $wpdb->get_row($sql);
 	if(!empty($row->first_name) || !empty($row->last_name)) {
 		$name = $row->first_name.' '.$row->last_name;
@@ -6235,7 +6236,7 @@ function rsvpmaker_on_guest_email_list($email, $checkuserlist = true) {
 	global $wpdb;
 	if($checkuserlist)
 	{
-		$sql = $wpdb->prepare("select ID from %i WHERE user_email LIKE %s ",$wpdb->users,$email);
+		$sql = $wpdb->prepare("select ID from %i WHERE LOWER(user_email) = LOWER(%s) ",$wpdb->users,$email);
 		$id = $wpdb->get_var($sql);
 		if($id) {
 			return true;
@@ -6243,7 +6244,7 @@ function rsvpmaker_on_guest_email_list($email, $checkuserlist = true) {
 	}
 	$table = rsvpmaker_guest_list_table();
 	
-	return $wpdb->get_row($wpdb->prepare("select * from %i WHERE email LIKE %s ",$table,$email));
+	return $wpdb->get_row($wpdb->prepare("select * from %i WHERE LOWER(email) = LOWER(%s) ",$table,$email));
 }
 
 function rsvpmaker_emailpostorposts($atts) {
@@ -7731,6 +7732,7 @@ function rsvpmaker_lookup_copy_email_send( $event, $row ) {
 			'e'    => $row->email,
 			'copy' => (int) $row->id,
 			't'    => time(),
+			'k'    => rsvpmaker_update_key( (int) $row->id, (int) $row->event ),
 		),
 		get_permalink( $event )
 	) . '#rsvpnow';
@@ -7769,6 +7771,7 @@ function rsvpmaker_lookup_update_email_send( $event, $row ) {
 			'e'      => $row->email,
 			'update' => (int) $row->id,
 			't'      => time(),
+			'k'      => rsvpmaker_update_key( (int) $row->id, $event ),
 		),
 		get_permalink( $event )
 	) . '#rsvpnow';
@@ -7799,8 +7802,11 @@ function ajax_rsvp_email_lookup( $email, $event, $send_requested = false ) {
 
 	$wpdb->show_errors();
 
+	// Exact match only: LIKE wildcards (% and _) must never let a visitor probe for addresses.
+	$email = trim( $email );
+
 	$sql = $wpdb->prepare(
-		'SELECT * FROM ' . $wpdb->prefix . 'rsvpmaker WHERE email LIKE %s AND event=%d AND master_rsvp=0 ORDER BY id DESC',
+		'SELECT * FROM ' . $wpdb->prefix . 'rsvpmaker WHERE LOWER(email) = LOWER(%s) AND event=%d AND master_rsvp=0 ORDER BY id DESC',
 		$email,
 		$event
 	);
@@ -7808,7 +7814,7 @@ function ajax_rsvp_email_lookup( $email, $event, $send_requested = false ) {
 	$row = $wpdb->get_row( $sql );
 
 	$sql_any = $wpdb->prepare(
-		'SELECT * FROM ' . $wpdb->prefix . 'rsvpmaker WHERE email LIKE %s AND master_rsvp=0 ORDER BY id DESC',
+		'SELECT * FROM ' . $wpdb->prefix . 'rsvpmaker WHERE LOWER(email) = LOWER(%s) AND master_rsvp=0 ORDER BY id DESC',
 		$email
 	);
 
@@ -7823,7 +7829,7 @@ function ajax_rsvp_email_lookup( $email, $event, $send_requested = false ) {
 	}
 
 	if ( ! empty( $row ) ) {
-		$throttle_key = 'rsvpmaker_lookup_mail_update_' . md5( strtolower( trim( $email ) ) . '|' . (int) $event );
+		$throttle_key = 'rsvpmaker_lookup_mail_update_' . md5( strtolower( trim( $row->email ) ) . '|' . (int) $event );
 		if ( ! get_transient( $throttle_key ) ) {
 			$sent = rsvpmaker_lookup_update_email_send( $event, $row );
 			if ( $sent ) {
@@ -7835,7 +7841,7 @@ function ajax_rsvp_email_lookup( $email, $event, $send_requested = false ) {
 	}
 
 	if ( ! empty( $any_row ) ) {
-		$throttle_key = 'rsvpmaker_lookup_mail_copy_' . md5( strtolower( trim( $email ) ) . '|' . (int) $event );
+		$throttle_key = 'rsvpmaker_lookup_mail_copy_' . md5( strtolower( trim( $any_row->email ) ) . '|' . (int) $event );
 		if ( ! get_transient( $throttle_key ) ) {
 			$sent = rsvpmaker_lookup_copy_email_send( $event, $any_row );
 			if ( $sent ) {
@@ -8104,7 +8110,7 @@ $inguest = [];
 		{
 		$email = strtolower($email);
 		if(!empty($_POST["in_guestlist"])) {
-			$sql = $wpdb->prepare( "SELECT email FROM %i WHERE email LIKE %s", $guestlist, $email );
+			$sql = $wpdb->prepare( "SELECT email FROM %i WHERE LOWER(email) = LOWER(%s)", $guestlist, $email );
 			$in = $wpdb->get_var( $sql );
 			if($in)
 				{
