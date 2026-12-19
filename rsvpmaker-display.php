@@ -3991,7 +3991,7 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 			?>
 " /><?php
 			// Carry the signed key with the form so the update POST is authorized (the page was loaded with a valid key).
-			if ( ! empty( $profile['id'] ) && rsvpmaker_can_modify_rsvp( (int) $profile['id'], $post->ID ) ) {
+			if ( ! empty( $profile['id'] ) && (int) $profile['id'] && rsvpmaker_can_modify_rsvp( (int) $profile['id'], $post->ID ) ) {
 				printf( '<input type="hidden" name="rsvp_key" id="rsvp_key" value="%s" />', esc_attr( rsvpmaker_update_key( (int) $profile['id'], $post->ID ) ) );
 			}
 			?><input type="hidden" name="event" id="event" value="<?php echo esc_attr( $post->ID ); ?>" /><?php if ( defined( 'RSVPMAKER_NONCE_ACTION' ) && defined( 'RSVPMAKER_NONCE_FIELD' ) ) { wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD ); } ?>
