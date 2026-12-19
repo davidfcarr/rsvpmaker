@@ -3385,27 +3385,6 @@ if(!strpos($rsvp_options["time_format"],'T') )
 <?php
 }
 
-function ajax_rsvpmaker_date_handler() {
-	$post_id = (int) $_REQUEST['post_id'];
-	if(!$post_id || !current_user_can('edit_post', $post_id))
-		wp_die();
-	if(isset($_REQUEST['date']))
-	{
-	$t = rsvpmaker_strtotime($_REQUEST['date']);
-	$date = rsvpmaker_date("Y-m-d H:i:s",$t);
-	$current_date = get_rsvp_date($post_id);
-	update_post_meta($post_id,'_rsvp_dates',$date,$current_date);
-	delete_transient('rsvpmakerdates');
-	}
-    wp_die();
-}
-
-
-
-
-
-
-
 function rsvpmaker_templates_dropdown ($select = 'template') {
 	$templates = rsvpmaker_get_templates();
 	$o = '';

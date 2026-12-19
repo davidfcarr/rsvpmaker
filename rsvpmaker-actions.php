@@ -109,7 +109,6 @@ if ( isset( $rsvp_options['dashboard'] ) && ! empty( $rsvp_options['dashboard'] 
 	add_action( 'wp_dashboard_setup', 'rsvpmaker_add_dashboard_widgets' );
 }
 
-add_action( 'wp_ajax_rsvpmaker_date', 'ajax_rsvpmaker_date_handler' );
 add_action( 'wp_ajax_rsvpmaker_meta', 'ajax_rsvpmaker_meta_handler' );
 add_action( 'wp_ajax_rsvpmaker_dateformat', 'ajax_rsvpmaker_dateformat_handler' );
 add_action( 'wp_ajax_rsvpmaker_dismissed_notice_handler', 'rsvpmaker_rest_notice_handler' );
