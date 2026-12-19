@@ -284,6 +284,7 @@ function rsvp_form_text( $atts, $content ) {
 		$content .= '<div id="rsvp_email_lookup"></div>';
 	}
 
+	$atts['slug'] = $slug; // use the same normalized slug as the input name so the stored value is found
 	return rsvp_form_field( $atts, $content ) . $fieldnote_html;
 
 }
@@ -315,18 +316,65 @@ function rsvp_form_field( $atts, $content = '' ) {
 		rsvp_add_guest_field( $content, $slug );
 	}
 
-	if ( empty( $profile[ $slug ] ) ) {
+	// isset/'' test rather than empty(), so a stored value of "0" still prefills
+	if ( ! isset( $profile[ $slug ] ) || '' === $profile[ $slug ] || is_array( $profile[ $slug ] ) || is_object( $profile[ $slug ] ) ) {
 
 		return $content;
 	}
 
-	$default = empty($profile[ $slug ]) ? '' : $profile[ $slug ];
+	$default = (string) $profile[ $slug ];
 
 	return rsvp_field_apply_default( $content, $slug, $default );
 
 }
 
 function rsvp_field_apply_default( $content, $slug, $default ) {
+
+	$wanted = trim( (string) $default );
+
+	// Radio buttons: compare decoded values (case/whitespace-insensitive), check only the match,
+	// and clear any "default to first" checked attribute so the saved choice wins.
+	if ( strpos( $content, 'type="radio"' ) !== false ) {
+		$matched = false;
+		$check   = function ( $m ) use ( $wanted, &$matched ) {
+			$tag = $m[0];
+			if ( ! preg_match( '/\bvalue="([^"]*)"/', $tag, $vm ) ) {
+				return $tag;
+			}
+			$tag = preg_replace( '/\s+checked="checked"/', '', $tag );
+			if ( 0 === strcasecmp( trim( html_entity_decode( $vm[1], ENT_QUOTES ) ), $wanted ) ) {
+				$matched = true;
+				$tag     = preg_replace( '/\/?>$/', ' checked="checked" />', $tag );
+			}
+			return $tag;
+		};
+		$out = preg_replace_callback( '/<input\b[^>]*type="radio"[^>]*>/i', $check, $content );
+		return $matched ? $out : $content; // no match: leave the original markup (and any default) untouched
+	}
+
+	// Select lists: same idea for <option>.
+	if ( strpos( $content, '</select>' ) !== false ) {
+		$matched = false;
+		$pick    = function ( $m ) use ( $wanted, &$matched ) {
+			$tag = $m[0];
+			if ( ! preg_match( '/\bvalue="([^"]*)"/', $tag, $vm ) ) {
+				return $tag;
+			}
+			if ( ! $matched && 0 === strcasecmp( trim( html_entity_decode( $vm[1], ENT_QUOTES ) ), $wanted ) ) {
+				$matched = true;
+				$tag     = preg_replace( '/>$/', ' selected="selected">', $tag );
+			}
+			return $tag;
+		};
+		$out = preg_replace_callback( '/<option\b[^>]*>/i', $pick, $content );
+		return $matched ? $out : $content;
+	}
+
+	return rsvp_field_apply_default_text( $content, $slug, $default );
+}
+
+// Original text/textarea behavior.
+function rsvp_field_apply_default_text( $content, $slug, $default ) {
 
 	$escaped_default = esc_attr( $default );
 	$escaped_textarea = esc_textarea( $default );
