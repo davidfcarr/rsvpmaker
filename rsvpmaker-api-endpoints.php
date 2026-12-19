@@ -722,6 +722,7 @@ class RSVPMaker_RSVP_Submit extends WP_REST_Controller {
 				'e'      => $email,
 				'update' => $rsvp_id,
 				't'      => time(),
+				'k'      => rsvpmaker_update_key( $rsvp_id, $event_id ),
 			),
 			$permalink
 		) . '#rsvpnow';
@@ -1595,7 +1596,7 @@ class RSVPMaker_Confirm_Email_Membership extends WP_REST_Controller {
 		if($email)
 		{
 			$table = rsvpmaker_guest_list_table();
-			$sql = $wpdb->prepare("select id from %i where email LIKE %s",$table,$email) ;
+			$sql = $wpdb->prepare("select id from %i where LOWER(email) = LOWER(%s)",$table,$email) ;
 			$result = ($wpdb->get_var($sql) > 0);
 		}
 		else

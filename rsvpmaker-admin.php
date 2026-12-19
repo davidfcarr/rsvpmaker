@@ -4259,22 +4259,22 @@ function rsvpmaker_profile_lookup( $email = '' ) {
 		if ( ! empty( $email ) ) {
 
 			if(isset($_GET['rmail'])) {
-				$sql = $wpdb->prepare("SELECT email, first_name as first, last_name as last FROM %i WHERE email LIKE %s ORDER BY id DESC",$wpdb->prefix . 'rsvpmaker_guest_email',$email);
+				$sql = $wpdb->prepare("SELECT email, first_name as first, last_name as last FROM %i WHERE LOWER(email) = LOWER(%s) ORDER BY id DESC",$wpdb->prefix . 'rsvpmaker_guest_email',$email);
 				$profile = $wpdb->get_row($sql,ARRAY_A);
 				if($profile) {
 					return $profile;
 			}
 
-			$sql = $wpdb->prepare("SELECT details FROM %i WHERE email LIKE %s ORDER BY id DESC",$wpdb->prefix . 'rsvpmaker',$email);
+			$sql = $wpdb->prepare("SELECT details FROM %i WHERE LOWER(email) = LOWER(%s) ORDER BY id DESC",$wpdb->prefix . 'rsvpmaker',$email);
 			} else {
-				$sql = $wpdb->prepare("SELECT details FROM %i WHERE email LIKE %s ORDER BY id DESC",$wpdb->prefix . 'rsvpmaker',$email);
+				$sql = $wpdb->prepare("SELECT details FROM %i WHERE LOWER(email) = LOWER(%s) ORDER BY id DESC",$wpdb->prefix . 'rsvpmaker',$email);
 			}
 
 			$details = $wpdb->get_var( $sql );
 
 			if ( ! empty( $details ) ) {
 
-				$details = unserialize( $details );
+				$details = unserialize( $details, array( 'allowed_classes' => false ) );
 
 				$profile['email'] = $details['email'];
 

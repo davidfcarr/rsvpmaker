@@ -656,6 +656,7 @@ function format_rsvp_row($row, $fields, $pricing = null, $form_label_to_slug = [
 			echo '<div style="color: red;font-weight: bold;">' .  esc_html__( 'Owed', 'rsvpmaker' ) . ': ' . number_format($owed,2) . '</div>';
 			$url = get_permalink($row['event']);
 			$url = add_query_arg('rsvp',$row['id'],$url);
+			$url = add_query_arg('k',rsvpmaker_update_key($row['id'],$row['event']),$url);
 			$url = add_query_arg('e',$row['email'],$url);					
 			printf('<p>Payment link: <a href="%s" target="_blank">%s</a></p>',esc_url( $url ), esc_html( $url ));
 			if ( $owed > 0 ) {
@@ -1431,7 +1432,7 @@ function rsvp_report_unpaid() {
 				foreach($unpaids as $unpaid) {
 					ob_start();
 
-					$payment_link = add_query_arg(array('rsvp'=>$unpaid->id,'e'=>$unpaid->email),get_permalink($event->event)).'#rsvpconfirm';
+					$payment_link = add_query_arg(array('rsvp'=>$unpaid->id,'e'=>$unpaid->email,'k'=>rsvpmaker_update_key($unpaid->id,$event->event)),get_permalink($event->event)).'#rsvpconfirm';
 
 					printf('<h2>%s %s %s</h2><p>Owed: <span style="color:red">%s</span>, payment link <a href="%s">%s</a></p>',  esc_html( $unpaid->first ),  esc_html( $unpaid->last ),  esc_html( $unpaid->email ),  esc_html( $unpaid->owed ), esc_url( $payment_link ),  esc_html( $payment_link ));
 

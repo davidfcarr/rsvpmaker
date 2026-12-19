@@ -2080,8 +2080,12 @@ function get_rsvp_link_custom( $post_id = 0, $rsvp_link_template ='' ) {
 	if($rsvp_id) 
 	{
 		if($wpdb->get_var($wpdb->prepare("SELECT id from %i where id=%d",$wpdb->prefix."rsvpmaker",$rsvp_id))) {
-			$rsvplink = add_query_arg(array('update'=>$rsvp_id,'t'=>time()),$rsvplink);
-			$rsvp_link_template = preg_replace('/>[^<]+<\/a>/','>'.$rsvp_options['update_rsvp'].'</a>',$rsvp_link_template);	
+			$update_args = array('update'=>$rsvp_id,'t'=>time());
+			// $rsvp_id comes from the request/cookie here: only pass a key along if the requester already holds authority.
+			if(rsvpmaker_can_modify_rsvp($rsvp_id,$post_id))
+				$update_args['k'] = rsvpmaker_update_key($rsvp_id,$post_id);
+			$rsvplink = add_query_arg($update_args,$rsvplink);
+			$rsvp_link_template = preg_replace('/>[^<]+<\/a>/','>'.$rsvp_options['update_rsvp'].'</a>',$rsvp_link_template);
 		}
 	}
 	if ( ! is_user_logged_in() && get_post_meta( $post_id, '_rsvp_login_required', true ) ) {
@@ -2129,7 +2133,8 @@ function get_rsvp_link( $post_id = 0, $justlink = false, $email = '', $rsvp_id =
 		$rsvplink = add_query_arg( 'e', $email, $rsvplink );
 
 	if($rsvp_id) {
-		$rsvplink = add_query_arg(array('update'=>$rsvp_id,'t'=>time()),$rsvplink);
+		// $rsvp_id is passed by trusted server code (confirmations, reminders), so a signed key is included.
+		$rsvplink = add_query_arg(array('update'=>$rsvp_id,'t'=>time(),'k'=>rsvpmaker_update_key($rsvp_id,$post_id)),$rsvplink);
 		$rsvp_link_template = preg_replace('/>[^<]+<\/a>/','>'.$rsvp_options['update_rsvp'].'</a>',$rsvp_link_template);
 	}
 	$rsvplink .= '#rsvpnow';
@@ -3430,8 +3435,9 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 	$e = get_rsvp_email();
 
 	$rsvp_id = get_rsvp_id( $e );
-	if ( $rsvp_id && $e ) {
-		$sql = $wpdb->prepare("SELECT * FROM %i WHERE id=%d AND email=%s AND event=%d",$wpdb->prefix . "rsvpmaker",$rsvp_id,$e,$post->ID);
+	$rsvp_authorized = ( $rsvp_id && $e && rsvpmaker_can_modify_rsvp( $rsvp_id, $post->ID ) );
+	if ( $rsvp_authorized ) {
+		$sql = $wpdb->prepare("SELECT * FROM %i WHERE id=%d AND LOWER(email)=LOWER(%s) AND event=%d",$wpdb->prefix . "rsvpmaker",$rsvp_id,$e,$post->ID);
 		$rsvprow = $wpdb->get_row( $sql, ARRAY_A );
 
 		if(!$rsvprow) {
@@ -3468,7 +3474,7 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 
 	}
 
-	if ( isset( $_GET['rsvp'] ) && wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION )) {
+	if ( isset( $_GET['rsvp'] ) && wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION ) && rsvpmaker_can_modify_rsvp( intval( $_GET['rsvp'] ), $post->ID )) {
 
 		$rsvp_confirm = rsvp_get_confirm( $post->ID );
 
@@ -3488,7 +3494,7 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 
 <h4>' . $rsvp_options['update_rsvp'] . '?</h4>	
 
-<p><a href="' . esc_url_raw( $permalink . 'update=' . $rsvp_id . '&e=' . $rsvprow['email'] ) .'&t='.time(). '#rsvpnow">' . esc_html__( 'Yes', 'rsvpmaker' ) . '</a>, ' . esc_html__( 'I want to update this record for ', 'rsvpmaker' ) .  esc_html( $rsvprow['first'] . ' ' . $rsvprow['last'] ) . '</p>
+<p><a href="' . esc_url_raw( $permalink . 'update=' . $rsvp_id . '&e=' . $rsvprow['email'] . '&k=' . rsvpmaker_update_key( $rsvp_id, $post->ID ) ) .'&t='.time(). '#rsvpnow">' . esc_html__( 'Yes', 'rsvpmaker' ) . '</a>, ' . esc_html__( 'I want to update this record for ', 'rsvpmaker' ) .  esc_html( $rsvprow['first'] . ' ' . $rsvprow['last'] ) . '</p>
 <p>Or <a href="' . esc_url_raw( $permalink . 'new='.$post->ID.'&t='.time()). '#rsvpnow">' . esc_html__( 'New Entry', 'rsvpmaker' ) . '</a></p>
 
 ';
@@ -3538,9 +3544,11 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 			$nomatch = true;
 	} elseif ( $e && isset( $_GET['update'] ) ) {
 
-		$sql = $wpdb->prepare( 'select * from %i WHERE event=%d AND email=%s AND id=%d', $wpdb->prefix . 'rsvpmaker',$post->ID, $e, intval($_GET['update']) );
-
-		$rsvprow = $wpdb->get_row( $sql, ARRAY_A );
+		$rsvprow = null;
+		if ( rsvpmaker_can_modify_rsvp( intval( $_GET['update'] ), $post->ID ) ) {
+			$sql = $wpdb->prepare( 'select * from %i WHERE event=%d AND LOWER(email)=LOWER(%s) AND id=%d', $wpdb->prefix . 'rsvpmaker',$post->ID, $e, intval($_GET['update']) );
+			$rsvprow = $wpdb->get_row( $sql, ARRAY_A );
+		}
 
 		if ( $rsvprow ) {
 			$master_rsvp = $rsvprow['id'];
@@ -3551,9 +3559,13 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 			$nomatch = true;
 	} elseif ( $e && isset( $_GET['copy'] ) ) {
 
-		$sql = $wpdb->prepare( 'select * from %i WHERE email=%s AND id=%d AND master_rsvp=0', $wpdb->prefix . 'rsvpmaker', $e, intval( $_GET['copy'] ) );
+		$sql = $wpdb->prepare( 'select * from %i WHERE LOWER(email)=LOWER(%s) AND id=%d AND master_rsvp=0', $wpdb->prefix . 'rsvpmaker', $e, intval( $_GET['copy'] ) );
 
 		$copyrow = $wpdb->get_row( $sql, ARRAY_A );
+		// The copied RSVP belongs to a different event, so the key is checked against that row's own event.
+		if ( $copyrow && ! rsvpmaker_can_modify_rsvp( (int) $copyrow['id'], (int) $copyrow['event'] ) ) {
+			$copyrow = null;
+		}
 
 		if ( $copyrow ) {
 			$copy_profile = rsvp_row_to_profile( $copyrow );
@@ -3609,7 +3621,7 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 	}
 
 	if($nomatch && (!empty($_GET['rsvp']) || !empty($_GET['update']) || !empty($_GET['copy'])) ) {
-		$rsvpconfirm = '<div style="border: thin solid #000; padding: 20px;font-size: large;">'.__('RSVP Record expired or not found.','rsvpmaker').'</div>';
+		$rsvpconfirm = '<div style="border: thin solid #000; padding: 20px;font-size: large;">'.__('RSVP Record expired or not found.','rsvpmaker').' '.__('If you have already registered, enter your email address in the form below and we can send you a new secure link.','rsvpmaker').'</div>';
 	}
 	elseif ( ! empty( $rsvpconfirm ) || !empty($payment_details) ) {
 		$rsvpconfirm = '<div id="rsvpconfirm"><h3>' .  esc_html( esc_html__( 'Registration Saved', 'rsvpmaker' ) ) . "</h3>\n" . $payment_details . $rsvpconfirm . '</div>';
@@ -3639,6 +3651,10 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 			'e'      => sanitize_text_field($_GET['e']),
 			'update' => sanitize_text_field($_GET['rsvp']),
 		);
+		$forward_key = rsvpmaker_request_key( $post->ID );
+		if ( $forward_key ) {
+			$args['k'] = $forward_key;
+		}
 
 		$link = add_query_arg( $args, $link );
 
@@ -3973,7 +3989,12 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 			if ( isset( $profile['id'] ) ) {
 				echo esc_attr( $profile['id'] );}
 			?>
-" /><input type="hidden" name="event" id="event" value="<?php echo esc_attr( $post->ID ); ?>" /><?php if ( defined( 'RSVPMAKER_NONCE_ACTION' ) && defined( 'RSVPMAKER_NONCE_FIELD' ) ) { wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD ); } ?>
+" /><?php
+			// Carry the signed key with the form so the update POST is authorized (the page was loaded with a valid key).
+			if ( ! empty( $profile['id'] ) && rsvpmaker_can_modify_rsvp( (int) $profile['id'], $post->ID ) ) {
+				printf( '<input type="hidden" name="rsvp_key" id="rsvp_key" value="%s" />', esc_attr( rsvpmaker_update_key( (int) $profile['id'], $post->ID ) ) );
+			}
+			?><input type="hidden" name="event" id="event" value="<?php echo esc_attr( $post->ID ); ?>" /><?php if ( defined( 'RSVPMAKER_NONCE_ACTION' ) && defined( 'RSVPMAKER_NONCE_FIELD' ) ) { wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD ); } ?>
 
 </form>	
 
