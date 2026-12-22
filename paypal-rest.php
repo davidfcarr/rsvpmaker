@@ -414,7 +414,7 @@ function rsvpmaker_paypal_button ($amount, $currency_code = 'USD', $description=
     'rsvpmaker-paypal-button',
     plugins_url('assets/paypal-button.js', __FILE__),
     array(),
-    '1.0.0',
+    '1.0.1',
     true
   );
 

@@ -15,7 +15,20 @@ function initializePayPalButtons() {
   // Find all PayPal button containers
   const containers = document.querySelectorAll('[data-paypal-button]');
   
+  // On the contact form payment page, show only one widget per order
+  const isOrderPage = new URLSearchParams(window.location.search).has('purchase_code');
+  const seenOrders = new Set();
+
   containers.forEach(function(container) {
+    if (isOrderPage) {
+      const orderKey = [container.dataset.amount, container.dataset.currency, container.dataset.description].join('|');
+      if (seenOrders.has(orderKey)) {
+        container.remove();
+        return;
+      }
+      seenOrders.add(orderKey);
+    }
+
     if (container.dataset.paypalInitialized === '1') {
       return;
     }
