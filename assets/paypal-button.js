@@ -15,7 +15,24 @@ function initializePayPalButtons() {
   // Find all PayPal button containers
   const containers = document.querySelectorAll('[data-paypal-button]');
   
+  // On the contact form payment page, show only one widget per order
+  const isOrderPage = new URLSearchParams(window.location.search).has('purchase_code');
+  const seenOrders = new Set();
+
   containers.forEach(function(container) {
+    if (isOrderPage) {
+      const orderKey = [container.dataset.amount, container.dataset.currency, container.dataset.description].join('|');
+      if (seenOrders.has(orderKey)) {
+        container.remove();
+        return;
+      }
+      seenOrders.add(orderKey);
+    }
+
+    if (container.dataset.paypalInitialized === '1') {
+      return;
+    }
+
     const config = {
       verifyUrl: container.dataset.verifyUrl,
       txCode: container.dataset.txCode,
@@ -47,6 +64,7 @@ function initializePayPalButtons() {
     }
     
     try {
+      container.dataset.paypalInitialized = '1';
       paypal.Buttons({
         createOrder: function(data, actions) {
           return actions.order.create({
@@ -107,10 +125,9 @@ function initializePayPalButtons() {
             
             return sendPaymentWithRetry(details).then(function(myJson) {
               if (myJson.status) {
+                console.log('sendPaymentWithRetry response',myJson);
                 result = '<p>' + myJson.status + '</p>';
                 if (myJson.gift_certificate) {
-                  console.log('gift certificate');
-                  console.log(myJson);
                   result += '<h1>' + myJson.gift_certificate + '</h1><p>Give this code to the recipient of your gift. To redeem, enter into the coupon field of the registration form for any event on this site.</p>';
                 }
                 if (myJson.receipt_link) {

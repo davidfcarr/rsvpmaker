@@ -1,6 +1,174 @@
+const submissionForm = document.querySelector('#rsvpmaker_submission[data-rsvpmaker-submission="1"]');
+if (submissionForm) {
+	const submissionTime = submissionForm.querySelector('#time');
+	const submissionEndTime = submissionForm.querySelector('#endtime');
+	if (submissionTime && submissionEndTime) {
+		submissionTime.addEventListener('change', function() {
+			const time = submissionTime.value;
+			if (!time) {
+				return;
+			}
+			const date = new Date('2000-01-01T' + time);
+			date.setTime(date.getTime() + (60 * 60 * 1000));
+			submissionEndTime.value = date.toLocaleTimeString('en-GB');
+		});
+	}
+	if (typeof tinymce !== 'undefined' && tinymce.init) {
+		const documentBaseUrl = submissionForm.getAttribute('data-document-base-url') || '';
+		tinymce.init(
+			{
+				selector: '#rsvpmaker_submission_description.rsvpmaker-submission-editor',
+				plugins: 'link',
+				block_formats: 'Paragraph=p',
+				menu: {
+					format: { title: 'Format', items: 'bold italic | removeformat' },
+					style_formats: [
+						{ title: 'Inline', items: [
+							{ title: 'Bold', format: 'bold' },
+							{ title: 'Italic', format: 'italic' },
+						] },
+					],
+				},
+				toolbar: 'bold italic link',
+				relative_urls: false,
+				remove_script_host: false,
+				document_base_url: documentBaseUrl,
+			}
+		);
+	}
+}
+
+const contactForm = document.querySelector('#rsvpmaker_contact_form[data-contact-url]');
+if (contactForm) {
+	const sendData = async function() {
+		if (window.rsvpmakerRecaptchaV3Refresh) {
+			await window.rsvpmakerRecaptchaV3Refresh();
+		}
+		const formData = new FormData(contactForm);
+		const contactUrl = contactForm.getAttribute('data-contact-url');
+		try {
+			const response = await fetch(
+				contactUrl,
+				{
+					method: 'POST',
+					body: formData,
+				}
+			);
+			const json = await response.json();
+			if (json.purchase_link) {
+				contactForm.innerHTML += '<div style="color:green;border: thin solid red; padding: 15px; margin: 15px;"><a href="' + json.purchase_link + '">Pay Now</a></div>';
+				location.assign(json.purchase_link);
+				return;
+			}
+			if (json.no_note) {
+				contactForm.innerHTML += '<div style="color:red;border: thin solid red; padding: 15px; margin: 15px;">Note field left blank</div>';
+			}
+			if (json.sending) {
+				contactForm.innerHTML = '<div style="color:green;border: thin solid green; padding: 15px; margin: 15px;">Sent</div>';
+			}
+			if (json.error) {
+				contactForm.innerHTML += '<div style="color:red;border: thin solid red; padding: 15px; margin: 15px;">' + json.error + '</div>';
+			}
+		} catch (e) {
+			console.error(e);
+		}
+	};
+	contactForm.addEventListener(
+		'submit',
+		function(event) {
+			if (!contactForm.checkValidity()) {
+				contactForm.reportValidity();
+				return;
+			}
+			event.preventDefault();
+			sendData();
+		}
+	);
+}
+
+function detectTimezone( select ) {
+	var tzstring = '';
+	if (typeof jstz !== 'undefined' && jstz.determine) {
+		try {
+			tzstring = jstz.determine().name();
+		} catch (e) {}
+	}
+	if (!tzstring && typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
+		try {
+			tzstring = Intl.DateTimeFormat().resolvedOptions().timeZone;
+		} catch (e) {}
+	}
+	if (!tzstring || !select) {
+		return;
+	}
+	var found = false;
+	for (var i = 0; i < select.options.length; i++) {
+		if (select.options[i].value === tzstring) {
+			select.value = tzstring;
+			found = true;
+			break;
+		}
+	}
+	if (!found) {
+		var option = new Option(tzstring, tzstring, true, true);
+		select.insertBefore(option, select.firstChild);
+	}
+}
+
+function rsvpmakerLoadScriptOnce(src, scriptId) {
+	if (!src) {
+		return Promise.resolve();
+	}
+	if (scriptId) {
+		const existing = document.getElementById(scriptId);
+		if (existing) {
+			const existingSrc = existing.getAttribute('src') || '';
+			if (existingSrc === src) {
+				return Promise.resolve();
+			}
+			existing.remove();
+		}
+	}
+	return new Promise(function(resolve, reject) {
+		const script = document.createElement('script');
+		if (scriptId) {
+			script.id = scriptId;
+		}
+		script.src = src;
+		script.async = true;
+		script.onload = function() { resolve(); };
+		script.onerror = function() { reject(new Error('Failed to load script: ' + src)); };
+		document.head.appendChild(script);
+	});
+}
+
+function rsvpmakerInitPayPalButtonsIn(containerRoot) {
+	const root = containerRoot || document;
+	const paypalContainer = root.querySelector('[data-paypal-button]');
+	if (!paypalContainer) {
+		return Promise.resolve();
+	}
+	if (typeof initializePayPalButtons === 'function') {
+		initializePayPalButtons();
+		return Promise.resolve();
+	}
+	const sdkUrl = paypalContainer.getAttribute('data-paypal-sdk-url');
+	const initUrl = paypalContainer.getAttribute('data-paypal-init-url');
+	const sdkScriptId = 'rsvpmaker-paypal-sdk-runtime';
+	const initScriptId = 'rsvpmaker-paypal-button-runtime';
+	return rsvpmakerLoadScriptOnce(sdkUrl, sdkScriptId)
+		.then(function() {
+			return rsvpmakerLoadScriptOnce(initUrl, initScriptId);
+		});
+}
+
+const tzselect = document.querySelector('select[data-rsvpmaker-detect-timezone="1"]');
+if (tzselect) {
+	detectTimezone(tzselect);
+}
+
 jQuery( document ).ready(
 	function($) {
-
 		$.ajaxSetup(
 			{
 				headers: {
@@ -8,14 +176,17 @@ jQuery( document ).ready(
 				}
 			}
 		);
+		rsvpmakerInitPayPalButtonsIn(document).catch(function(e) {
+			console.error(e);
+		});
 /** Begin form js */
-if($('#formvars')) {
-	const hide = $('#formvars').attr('hide');
-	const events_to_add = $('#formvars').attr('events_to_add');
-	const options = $('#formvars').attr('options');
-	const is_admin = $('#formvars').attr('is_admin');
+if($('#rsvpformvars')) {
+	const hide = $('#rsvpformvars').attr('hide');
+	const events_to_add = $('#rsvpformvars').attr('events_to_add');
+	const options = $('#rsvpformvars').attr('options');
+	const is_admin = $('#rsvpformvars').attr('is_admin');
 	const is_front_end = (String(is_admin) !== '1');
-	const email_lookup = $('#formvars').attr('email_lookup');
+	const email_lookup = $('#rsvpformvars').attr('email_lookup');
 	let guestcount = parseInt($('#guestcount').val());
 	$('.multieventhide').hide();
 	$('#rsvp_more_events_click').click(
@@ -44,15 +215,12 @@ if($('#formvars')) {
 
 	});
 	var max_guests = parseInt($('#max_guests').val(),10);
-	console.log('max guests ',max_guests);
 	let first;
 	let last;
 	var blank = $('#guest_blank_template').html();
-	console.log('guest_blank_template',blank);
 	$('#guest_blank_template').remove();
 	let newcount;
 	let guestline = '';
-	console.log('starting guestcount',guestcount);
 	$('#people_in_party').change(function(event){
 		first = $('#first').val();
 		last = $('#last').val();
@@ -72,7 +240,6 @@ if($('#formvars')) {
 				blank.replace(/\[2\]/g,'['+guestcount+']').replace('###',guestcount).replace(/\[first\][^\>]+value="/,'$&Guest '+guestcount).replace(/\[last\][^\>]+value="/,'$&'+last) +
 				'</div>';
 			$('#guest_section').append(guestline);
-			console.log('guestline',guestline);
 			}
 		}
 		else if (newcount < guestcount) {
@@ -94,7 +261,7 @@ if($('#formvars')) {
 	});
 	}
 
-		jQuery("#rsvpform").submit(function() {
+		jQuery("#rsvpform").submit(async function(event) {
 		if(is_front_end && !Number.isNaN(max_guests) && (max_guests > 0))
 			{
 			var partycount = 1;
@@ -124,8 +291,62 @@ if($('#formvars')) {
 			jQuery("#jqerror").html('<' +'div class="rsvp_validation_error">' + "Required fields left blank:\n" + leftblank + ''+'<' +'/div>');
 			return false;
 			}
-		else
+		if (!is_front_end || jQuery('input[name="replay_rsvp"]').length) {
 			return true;
+		}
+		event.preventDefault();
+		const submitButton = jQuery('#rsvpsubmit');
+		if (submitButton.data('submitting')) {
+			return false;
+		}
+		submitButton.data('submitting', true);
+		submitButton.prop('disabled', true);
+		if (window.rsvpmakerRecaptchaV3Refresh) {
+			await window.rsvpmakerRecaptchaV3Refresh();
+		}
+		const formData = new FormData(this);
+		formData.append('rsvpmaker_rest_submit', '1');
+		const submitUrl = rsvpmaker_rest.rest_url + 'rsvpmaker/v1/rsvp_submit';
+		try {
+			const response = await fetch(
+				submitUrl,
+				{
+					method: 'POST',
+					body: formData,
+					credentials: 'same-origin',
+				}
+			);
+			const payload = await response.json();
+			if (!response.ok || !payload.success) {
+				const message = payload.message ? payload.message : (payload.error ? payload.error : 'Unable to save registration.');
+				throw new Error(message);
+			}
+			if (payload.confirmation_html) {
+				jQuery('#rsvpconfirm').remove();
+				jQuery('#rsvpsection').before(payload.confirmation_html);
+				const insertedConfirmation = document.getElementById('rsvpconfirm');
+				rsvpmakerInitPayPalButtonsIn(insertedConfirmation).catch(function(e) {
+					console.error(e);
+				});
+				if (payload.state_url && window.history && window.history.replaceState) {
+					window.history.replaceState({}, '', payload.state_url);
+				}
+				jQuery('#rsvpsection').hide();
+				if (insertedConfirmation && insertedConfirmation.scrollIntoView) {
+					insertedConfirmation.scrollIntoView({ behavior: 'smooth', block: 'start' });
+				}
+			}
+			if (payload.rsvp_id) {
+				jQuery('#rsvp_id').val(payload.rsvp_id);
+			}
+		} catch (error) {
+			const message = (error && error.message) ? error.message : 'Unable to save registration.';
+			jQuery("#jqerror").html('<' +'div class="rsvp_validation_error">' + message + '<' +'/div>');
+		} finally {
+			submitButton.data('submitting', false);
+			submitButton.prop('disabled', false);
+		}
+		return false;
 	});
 
 	// Inline lookup flow: auto-check for matching RSVP, then ask before sending lookup email.
@@ -161,9 +382,15 @@ if($('#formvars')) {
 			'email_search': value,
 			'send_lookup_mail': sendLookupMail ? 1 : 0,
 		};
-		searchRequest = jQuery.get(email_lookup, data, function(response) {
-			renderLookupResponse(targetSelector, response, showNotFound);
-		});
+		const timelord = document.getElementById('timelord');
+		const tl = (timelord) ? timelord.value : '';
+		const rsvp_id = document.getElementById('rsvp_id');
+		const rsvp_id_val = (rsvp_id) ? rsvp_id.value.trim() : 0;
+		if (email_lookup.includes('wp-json')) {
+			searchRequest = jQuery.get(email_lookup, data, function(response) {
+				renderLookupResponse(targetSelector, response, showNotFound);
+			});
+		}
 	}
 
 	$(document).on('click', '.rsvp_lookup_send_yes', function(event) {
@@ -199,10 +426,8 @@ if($('#formvars')) {
 		$('.wp-block-rsvpmaker-formfield input').change( function () {
 			let v = $(this).val();
 			let h = v.includes('//');
-			console.log(v+' '+h);
 			if(h) {
-				v = v.replace(/[a-z]{0,8}:{0,1}\/\//,'');	
-				console.log('strip prefix');
+				v = v.replace(/[a-z]{0,8}:{0,1}\/\//,'');
 				$(this).val(v);	
 			}
 		});
@@ -308,9 +533,58 @@ if($('#formvars')) {
 								$( this ).css( 'font-weight','bold' );
 							}
 						}
+		
+						function detectTimezone(select) {
+							let tzstring = '';
+							if (typeof jstz !== 'undefined' && jstz.determine) {
+								try {
+									tzstring = jstz.determine().name();
+								} catch (e) {}
+							}
+							if (!tzstring && typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
+								try {
+									tzstring = Intl.DateTimeFormat().resolvedOptions().timeZone;
+								} catch (e) {}
+							}
+							if (!tzstring || !select) {
+								return;
+							}
+							let found = false;
+							for (let i = 0; i < select.options.length; i++) {
+								if (select.options[i].value === tzstring) {
+									select.value = tzstring;
+									found = true;
+									break;
+								}
+							}
+							if (!found) {
+								const option = new Option(tzstring, tzstring, true, true);
+								select.insertBefore(option, select.firstChild);
+							}
+						}
+
+						$('select[data-rsvpmaker-detect-timezone="1"]').each(
+							function() {
+								detectTimezone(this);
+							}
+						);
+
+						$('.rsvpmaker-timezone-click').each(
+							function() {
+								const target = $(this).attr('data-timezone-target');
+								if (target) {
+									$('#' + target).trigger('click');
+								}
+							}
+						);
+
+
+
 
 					}
-				);
+				); // end jquery
+
+
 
 				var checkrow = true;
 				$( '.tz-table1 table tr td:first-child, .tz-table2 table tr td:nth-child(2), .tz-table3 table tr td:nth-child(3)' ).each(
@@ -372,20 +646,21 @@ if($('#formvars')) {
 			$( '.tz_converter' ).each(
 				function () {
 					var id              = $( this ).attr( 'id' );
-					var time            = $( this ).attr( 'time' );
-					var end             = $( this ).attr( 'end' );
-					var format          = $( this ).attr( 'format' );
-					var post_id         = $( this ).attr( 'post_id' );
-					var server_timezone = $( this ).attr( 'server_timezone' );
-					var timezone_abbrev = $( this ).attr( 'timezone_abbrev' );
-					var tz_url = $( this ).attr( 'tz_url' );
-					var nofluxbutton = $( this ).attr( 'nofluxbutton' );
-					console.log('post '+id+' noflux '+nofluxbutton);
-					console.log(timezone_abbrev);
+					var time            = $( this ).attr( 'data-time' );
+					var end             = $( this ).attr( 'data-end' );
+					var format          = $( this ).attr( 'data-format' );
+					var post_id         = $( this ).attr( 'data-post_id' );
+					var server_timezone = $( this ).attr( 'data-server_timezone' );
+					var timezone_abbrev = $( this ).attr( 'data-timezone_abbrev' );
+					var tz_url = $( this ).attr( 'data-tz_url' );
+					var nofluxbutton = $( this ).attr( 'data-nofluxbutton' );
 					var select          = {};
+					console.log('tz id '+id);
+					console.log(this);
 					var fluxbutton      = {};
 					if ( ! reveal ) {
 						if ( nofluxbutton ) {
+							console.log('nofluxbutton set for id '+id);
 							return;
 						}
 						$( this ).css( 'display','inline-block' );
@@ -412,12 +687,12 @@ if($('#formvars')) {
 						'post_id' : post_id,
 						'timezone_abbrev' : timezone_abbrev,
 					};
-					console.log( data );
 					jQuery.post(
 						rsvpmaker_rest.rest_url + 'rsvpmaker/v1/flux_capacitor',
 						data,
 						function(response) {
-							console.log( response );
+							console.log('flux capacitor id '+id);
+							console.log(response.content);
 							$( '#' + id ).html( response.content + ' ' );// + '<select class="timezone_options">'+response.tzoptions+'</select>');
 							select[id]               = document.createElement( "SELECT" );
 							select[id].innerHTML     = response.tzoptions;
@@ -432,7 +707,7 @@ if($('#formvars')) {
 								}
 							);
 							fluxbutton[id]                = document.createElement( "A" );
-							fluxbutton[id].innerHTML      = 'Switch Time Zone?';
+							fluxbutton[id].innerHTML      = '<div>Switch Time Zone?</div>';
 							fluxbutton[id].className      = 'tzswitch';
 							fluxbutton[id].style.fontSize = 'small';
 							document.getElementById( id ).appendChild( fluxbutton[id] );
@@ -452,7 +727,7 @@ if($('#formvars')) {
 		}
 		var tz       = jstz.determine();
 		var tzstring = tz.name();
-		flux_capacitor( tzstring, false );
+		flux_capacitor( tzstring, true );
 
 		var guestlist = '';
 		function format_guestlist(guest) {
@@ -511,7 +786,7 @@ if($('#formvars')) {
 
 			.catch(
 				err => {
-                console.log( err );
+                console.log( 'display_guestlist error',err );
                 $( '#attendees-' + post_id ).html( 'Error fetching guestlist from ' + url );
 				}
 			);
@@ -541,8 +816,6 @@ if($('#formvars')) {
 				(dropdown, dropindex) => {
 					if(dropdown.className.includes('rsvpmaker_menu_dropdown')) {
 						index++;
-						console.log('dropdown',dropdown);
-						console.log('dropdown children',dropdown.children);
 						if(dropdown.className.includes('rsvpmaker_menu_type')) {
 							const match = dropdown.className.match(/rsvpmaker_menu_type_([^\s]+)/);
 							if(match && match[1]) {
@@ -577,7 +850,6 @@ if($('#formvars')) {
 								return response.json(); 
 							} ).then((json) => {
 								inners.push('');
-								console.log(json);
 								let showmore = false;
 								if(Array.isArray(json))
 								json.forEach(
@@ -695,13 +967,35 @@ class RSVPJsonWidget {
 
 }
 
+function initRsvpJsonWidgets() {
+	document.querySelectorAll('.rsvpmaker-json-widget[data-rsvpjson-url]').forEach(
+		(widget) => {
+			const id = widget.getAttribute('id');
+			const url = widget.getAttribute('data-rsvpjson-url');
+			if (!id || !url) {
+				return;
+			}
+			const limitText = widget.getAttribute('data-rsvpjson-limit') || '0';
+			const limit = parseInt(limitText, 10) || 0;
+			const morelink = widget.getAttribute('data-rsvpjson-morelink') || '';
+			new RSVPJsonWidget(id, url, limit, morelink);
+		}
+	);
+}
+
+if (document.readyState === 'loading') {
+	document.addEventListener('DOMContentLoaded', initRsvpJsonWidgets);
+} else {
+	initRsvpJsonWidgets();
+}
+
 const flexforms = document.querySelectorAll('.rsvpmaker-flexible-form');
 flexforms.forEach(flexform => {
   flexform.addEventListener('submit', function handleClick(e) {
     e.preventDefault();
     // Create payload as new FormData object:
     const payload = new FormData(this);
-	console.log(payload);
+	console.log('flexforms payload:', payload);
 	fetch(rsvpmaker_rest.rest_url+'rsvpmaker/v1/flexform', {
 		method: 'POST',
 		body: payload,
@@ -717,3 +1011,4 @@ function showMessage(data) {
 	document.getElementById( 'flexible-form-'+appslug ).innerHTML = '';
 	document.getElementById( 'flexform-result-'+appslug ).innerHTML = data.message;
 }
+

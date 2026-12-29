@@ -240,7 +240,7 @@ register_meta( 'post', '_rsvp_currency', $args );
 				return current_user_can('edit_posts');
 			}
 	);
-	$rsvpmaker_bool = array('rsvp_on','add_timezone','convert_timezone','calendar_icons','rsvp_end_display','rsvp_rsvpmaker_send_confirmation_email','rsvp_confirmation_after_payment','rsvp_confirmation_after_payment','rsvp_confirmation_include_event','rsvp_count','rsvp_yesno','rsvp_captcha','rsvp_login_required','rsvp_form_show_date');
+	$rsvpmaker_bool = array('rsvp_on','add_timezone','convert_timezone','calendar_icons','rsvp_end_display','rsvp_rsvpmaker_send_confirmation_email','rsvp_confirmation_after_payment','rsvp_confirmation_after_payment','rsvp_confirmation_include_event','rsvp_count','rsvp_yesno','rsvp_login_required','rsvp_form_show_date');
 
 	foreach($rsvpmaker_bool as $field) {
 		$args['default'] = !empty($rsvp_options[$field]);
@@ -283,10 +283,7 @@ $morelink = (empty($atts['morelink'])) ? '' : $atts['morelink'];
 $slug = rand(0,1000000);
 ob_start();
 ?>
-	<div id="rsvpjsonwidget-<?php echo esc_attr($slug); ?>">Loading ...</div>
-<script>
-var jsonwidget<?php echo esc_attr($slug); ?> = new RSVPJsonWidget('rsvpjsonwidget-<?php echo esc_attr($slug); ?>','<?php echo esc_attr($url); ?>',<?php echo esc_attr($limit); ?>,'<?php echo esc_attr($morelink); ?>');
-</script>
+	<div id="rsvpjsonwidget-<?php echo esc_attr($slug); ?>" class="rsvpmaker-json-widget" data-rsvpjson-url="<?php echo esc_url( $url ); ?>" data-rsvpjson-limit="<?php echo esc_attr( $limit ); ?>" data-rsvpjson-morelink="<?php echo esc_url( $morelink ); ?>">Loading ...</div>
 <?php
 return ob_get_clean();
 }
@@ -359,4 +356,3 @@ function rsvpmaker_limited_time ($atts, $content) {
 
 return $content.$debug;
 }
-

@@ -3,6 +3,16 @@ use RSVPbyDrewM\MailChimp\MailChimp as MailChimpRSVP;
 
 $rsvpmaker_message_type = '';
 
+// Message type constants for type-specific unsubscribes
+if (!defined('RSVP_MESSAGE_TYPE_NOTIFICATION')) {
+	define('RSVP_MESSAGE_TYPE_NOTIFICATION', 'rsvp_notification');
+	define('RSVP_MESSAGE_TYPE_CONFIRMATION', 'rsvp_confirmation');
+	define('RSVP_MESSAGE_TYPE_NEWSLETTER', 'newsletter');
+	define('RSVP_MESSAGE_TYPE_ROLE_REMINDER', 'role_reminder');
+	define('RSVP_MESSAGE_TYPE_AGENDA', 'agenda_email');
+	define('RSVP_MESSAGE_TYPE_ROLE_SIGNUPS', 'role_signups_summary');
+}
+
 function rsvpemail_tag($post_id = 0, $blog_id = 0) {
 	global $post;
 	if(empty($post_id) && !empty($post->ID))
@@ -39,8 +49,12 @@ function rsvpmailer($mail, $bypass = []) {
 		}
 		return;
 	}
+	
+	// Set message_type from mail array or global variable
+	$message_type = !empty($mail['message_type']) ? $mail['message_type'] : $rsvpmaker_message_type;
+	
 	if(empty($mail['skip_check']))
-		$problem = rsvpmail_is_problem($mail['to']);
+		$problem = rsvpmail_is_problem($mail['to'], $message_type);
 	else
 		$problem = false;
 	if($problem) {
@@ -91,13 +105,19 @@ function rsvpmailer($mail, $bypass = []) {
 
 	$unsubscribe_email = (strpos($mail['to'],'noreply')) ? '' : $mail['to'];
 
+	// Build unsubscribe URL with message_type parameter if available
+	$unsub_url = site_url('?rsvpmail_unsubscribe='.$unsubscribe_email);
+	if(!empty($message_type)) {
+		$unsub_url .= '&message_type='.urlencode($message_type);
+	}
+
 	if(!strpos($mail['text'],'rsvpmail_unsubscribe'))
-		$mail['text'] .= "\n\nUnsubscribe from email notifications\n".site_url('?rsvpmail_unsubscribe='.$unsubscribe_email);
+		$mail['text'] .= "\n\nUnsubscribe from email notifications\n".$unsub_url;
 
 	if(!strpos($mail['html'],'/html>'))
 		$mail['html'] = "<html><body>\n".$mail['html']."\n</body></html>";		
 	if(!strpos($mail['html'],'rsvpmail_unsubscribe'))
-		$mail['html'] = str_replace('</html>',"\n<p>".sprintf('Unsubscribe from email notifications<br /><a href="%s">%s</a></p>',esc_url(site_url('?rsvpmail_unsubscribe='.$mail['to'])),esc_url(site_url('?rsvpmail_unsubscribe='.$unsubscribe_email))).'</html>',$mail['html']);
+		$mail['html'] = str_replace('</html>',"\n<p>".sprintf('Unsubscribe from email notifications<br /><a href="%s">%s</a></p>',esc_url($unsub_url),esc_url($unsub_url)).'</html>',$mail['html']);
 
 	$postmark = get_rsvpmaker_postmark_options();
 	if(in_array($mail['to'],$bypass)) {
@@ -132,7 +152,7 @@ function rsvpmailer($mail, $bypass = []) {
 		$subject = $mail["subject"];
 		if(!empty($mail["html"]))
 			{
-			$mail["html"] = str_replace('*|UNSUB|*',site_url('?rsvpmail_unsubscribe='.$unsubscribe_email),$mail["html"]);
+			$mail["html"] = str_replace('*|UNSUB|*',$unsub_url,$mail["html"]);
 
 				$body = $mail["html"];
 
@@ -761,6 +781,10 @@ function rsvpmailer_post_promo_summary() {
 			}
 			echo '</tbody></table>';
 			printf('<p><a href="%s">%s</a></p>',esc_url(add_query_arg(array('cancel_batch' => $results[0]->post_id,RSVPMAKER_NONCE_FIELD => wp_create_nonce( RSVPMAKER_NONCE_ACTION )),admin_url('edit.php?post_type=rsvpemail&page=rsvpmaker_scheduled_email_list'))), esc_html__( 'Cancel Batch Sending','rsvpmaker') );
+			if ( ! wp_next_scheduled( 'rsvpmaker_postmark_chunked_batches' ) && rsvpmaker_postmark_is_active() ) {
+				wp_schedule_event( strtotime('+95 seconds'), 'minute', 'rsvpmaker_postmark_chunked_batches' );
+				printf('<p>%s</p>', esc_html__( 'Restarting scheduled chunked batch processing.', 'rsvpmaker' ));
+			}
 		}
 	}
 }
@@ -1596,7 +1620,7 @@ $recipients = array();
 $count = 0;
 foreach($emails as $email)
 	{
-	$sql = $wpdb->prepare( 'SELECT * FROM %i WHERE email LIKE %s AND event=%d',$wpdb->prefix . 'rsvpmaker', $email, $event );
+	$sql = $wpdb->prepare( 'SELECT * FROM %i WHERE LOWER(email) = LOWER(%s) AND event=%d',$wpdb->prefix . 'rsvpmaker', $email, $event );
 	$row = $wpdb->get_row( $sql );
 	if($row && 'exclude' == $rule)
 		continue;
@@ -1734,7 +1758,7 @@ if(!empty($postvars)) {
 		$bigsend_prompt .= '</form>';
 		$bigsend_prompt .= '</div>';
 		$bigsend_prompt = apply_filters('rsvpmail_bigsend_prompt',$bigsend_prompt,get_current_blog_id(),$size);
-		echo wp_kses_post($bigsend_prompt);
+		echo wp_kses($bigsend_prompt,dcarr_kses_form());
 	}
 	elseif(!empty($postvars["send_check"]) && empty($_POST['send_confirmed'])) {
 		//better get confirmation
@@ -1745,7 +1769,7 @@ if(!empty($postvars)) {
 		$bigsend_prompt .= '</form>';
 		$bigsend_prompt .= '</div>';
 		$bigsend_prompt = apply_filters('rsvpmail_bigsend_prompt',$bigsend_prompt,get_current_blog_id(),$size);
-		echo wp_kses_post($bigsend_prompt);
+		echo wp_kses($bigsend_prompt,dcarr_kses_form());
 	}
 	elseif('now' == $postvars["send_when"]) {
 		echo "<p>Size of list ". esc_html($size)."</p>";
@@ -2157,12 +2181,12 @@ if(empty($from_options['mailing_address']))
 <div>
 <form method="post" action="<?php echo esc_url( admin_url('edit.php?post_type=rsvpemail&page=rsvpmaker_email_template') ); ?>" style="display: inline-block; margin-right: 10px;">
 	<input type="hidden" name="reset_default_template" value="1" />
-	<?php echo wp_kses_post(wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD, true, false )); ?>
+	<?php echo wp_kses(wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD, true, false ), dcarr_kses_form()); ?>
 	<button type="submit"><?php  esc_html_e('Reset default template','rsvpmaker');?></button>
 </form>
 <form method="post" action="<?php echo esc_url( admin_url('edit.php?post_type=rsvpemail&page=rsvpmaker_email_template') ); ?>" style="display: inline-block;">
 	<input type="hidden" name="reset_tx_template" value="1" />
-	<?php echo wp_kses_post(wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD, true, false )); ?>
+	<?php echo wp_kses(wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD, true, false ), dcarr_kses_form()); ?>
 	<button type="submit"><?php  esc_html_e('Reset transactional template','rsvpmaker');?></button>
 </form>
 </div>
@@ -2262,16 +2286,25 @@ Exemple: set the font size and font family<br><code>font-family: Verdana, sans-s
 <label style="display:inline-block; width: 100px;">CSS for h2</label> <input type="text" name="rsvpmaker_custom_email_tag_styles[h2]" value="%s" /><br>
 <label style="display:inline-block; width: 100px;">CSS for h3</label> <input type="text" name="rsvpmaker_custom_email_tag_styles[h3]" value="%s" /><br>
 <label style="display:inline-block; width: 100px;">CSS for h4</label> <input type="text" name="rsvpmaker_custom_email_tag_styles[h4]" value="%s" /><br>
+<label style="display:inline-block; width: 100px;">CSS for table</label> <input type="text" name="rsvpmaker_custom_email_tag_styles[table]" value="%s" /><br>
+<label style="display:inline-block; width: 100px;">CSS for td (table cell)</label> <input type="text" name="rsvpmaker_custom_email_tag_styles[td]" value="%s" /><br>
+<label style="display:inline-block; width: 100px;">CSS for th (table header)</label> <input type="text" name="rsvpmaker_custom_email_tag_styles[th]" value="%s" /><br>
+<label style="display:inline-block; width: 100px;">CSS for tr (table row)</label> <input type="text" name="rsvpmaker_custom_email_tag_styles[tr]" value="%s" /><br>
 <label style="display:inline-block; width: 100px;">CSS for a (link style)</label> <input type="text" name="rsvpmaker_custom_email_tag_styles[a]" value="%s" /><br>
 %s
 <button>Submit</button></form>',  esc_html(  esc_html__( 'Custom Inline Styles','rsvpmaker') ),  esc_html(  esc_html__( 'Add custom styles that will replace a single class in the format ','rsvpmaker') ), esc_url( admin_url('edit.php?post_type=rsvpemail&page=rsvpmaker_email_template') ), esc_textarea( $custom ), esc_attr( $rsvpmaker_email_base_font ),
-esc_attr( $rsvpmaker_custom_email_tag_styles['p'] ),
-esc_attr( $rsvpmaker_custom_email_tag_styles['h1'] ),
-esc_attr( $rsvpmaker_custom_email_tag_styles['h2'] ),
-esc_attr( $rsvpmaker_custom_email_tag_styles['h3'] ),
-esc_attr( $rsvpmaker_custom_email_tag_styles['h4'] ),
-esc_attr( $rsvpmaker_custom_email_tag_styles['a'] ),
-wp_kses_post( wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD, true, false ) ) );
+empty($rsvpmaker_custom_email_tag_styles['p']) ? '' : esc_attr( $rsvpmaker_custom_email_tag_styles['p'] ),
+empty($rsvpmaker_custom_email_tag_styles['h1']) ? '' : esc_attr( $rsvpmaker_custom_email_tag_styles['h1'] ),
+empty($rsvpmaker_custom_email_tag_styles['h2']) ? '' : esc_attr( $rsvpmaker_custom_email_tag_styles['h2'] ),
+empty($rsvpmaker_custom_email_tag_styles['h3']) ? '' : esc_attr( $rsvpmaker_custom_email_tag_styles['h3'] ),
+empty($rsvpmaker_custom_email_tag_styles['h4']) ? '' : esc_attr( $rsvpmaker_custom_email_tag_styles['h4'] ),
+empty($rsvpmaker_custom_email_tag_styles['table']) ? '' : esc_attr( $rsvpmaker_custom_email_tag_styles['table'] ),
+empty($rsvpmaker_custom_email_tag_styles['td']) ? '' : esc_attr( $rsvpmaker_custom_email_tag_styles['td'] ),
+empty($rsvpmaker_custom_email_tag_styles['th']) ? '' : esc_attr( $rsvpmaker_custom_email_tag_styles['th'] ),
+empty($rsvpmaker_custom_email_tag_styles['tr']) ? '' : esc_attr( $rsvpmaker_custom_email_tag_styles['tr'] ),
+empty($rsvpmaker_custom_email_tag_styles['a']) ? 'color: darkblue;' : esc_attr( $rsvpmaker_custom_email_tag_styles['a'] ),
+
+wp_kses( wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD, true, false ), dcarr_kses_form() ) );
 echo '<p>Notes: customizations may not be reflected in the editor. If changing the font family, use <a href="https://www.w3schools.com/cssref/css_websafe_fonts.asp">web safe fonts</a> that do not rely on external stylesheets.</p>';
 
 echo '<h2>Current Class-to-Style Conversions</h2><div style="background-color: #fff">';
@@ -2444,8 +2477,6 @@ function rsvpmaker_mailpoet_notice() {
 ?>
 <script>
 jQuery(document).ready(function( $ ) {
-
-console.log('mailpoet shortcodes button');
 
 $('#rsvpmaker_mailpoet_shortcodes_notice').hide();
 var mailpoetshow = false;
@@ -2653,7 +2684,7 @@ printf('<h2>Add Email Addresses as Unsubscribed Or Blocked</h2><form method="pos
 
 if(!empty($results))
 {
-echo '<table><tr><th>Unblock</th><th>Email</th><th>Issue</th></tr>';
+echo '<table><tr><th>Unblock</th><th>Email</th><th>Issue</th><th>Message Types</th></tr>';
 foreach($results as $row)
 {
 	if(!empty($local_emails) && !in_array($row->email, $local_emails))
@@ -2661,10 +2692,15 @@ foreach($results as $row)
 	if(strpos($row->code,'Suppression'))
 		$row->code .= ' (Postmark unsubscribe)';
 	$date = (strpos($row->timestamp,'00-')) ? '' : date('F j, Y',strtotime($row->timestamp));
+	
+	// Get type-specific unsubscribes for this email
+	$type_unsubscribes = rsvpmail_get_type_unsubscribes($row->email);
+	$types_col = !empty($type_unsubscribes) ? esc_html(implode(', ', $type_unsubscribes)) : '-';
+	
 	if($row->code == 'bypass')
-	printf('<tr><td></td><td>%s</td><td>%s %s</td></tr>', esc_html($row->email),'bypass - protected', esc_html($date));	
+	printf('<tr><td></td><td>%s</td><td>%s %s</td><td>%s</td></tr>', esc_html($row->email),'bypass - protected', esc_html($date), $types_col);	
 	else
-	printf('<tr><td><input type="checkbox" name="remove[]" value="%s" /></td><td>%s</td><td>%s %s</td></tr>',esc_attr($row->email), esc_html($row->email), esc_html($row->code), esc_html($date));	
+	printf('<tr><td><input type="checkbox" name="remove[]" value="%s" /></td><td>%s</td><td>%s %s</td><td>%s</td></tr>',esc_attr($row->email), esc_html($row->email), esc_html($row->code), esc_html($date), $types_col);	
 }
 echo '</table><p><button>Update</button></p>';
 }
@@ -3030,6 +3066,13 @@ function rsvpmaker_tx_email($event_post, $mail) {
 
 //used with rsvpmaker_email_content shortcode in template
 global $rsvpmaker_tx_content;
+global $rsvpmaker_message_type;
+
+// Set message type from mail array if provided
+if (!empty($mail["message_type"])) {
+	$rsvpmaker_message_type = $mail["message_type"];
+}
+
 $rsvpmaker_tx_content = rsvpmailer_default_block_template_wrapper($mail["html"],true);
 $mail["html"] = rsvpmail_filter_style($rsvpmaker_tx_content);
 $title = ($event_post) ? $event_post->post_title : 'misc transaction';
@@ -3045,7 +3088,7 @@ Unsubscribe *|EMAIL|* from this list:
 $mail["html"] = rsvpmaker_email_html($mail['html']);
 $mail['text'] = rsvpmaker_text_version($mail["html"], $rsvpfooter_text);
 
-$problem = rsvpmail_is_problem($mail["to"]);
+$problem = rsvpmail_is_problem($mail["to"], $rsvpmaker_message_type);
 	if($problem)
 		{
 			// error_log('rsvpmailer blocked sending to email: '.$problem.' '.var_export($mail,true));
@@ -3267,6 +3310,9 @@ function rsvpmaker_row_actions( $actions, WP_Post $post ) {
 		}
 		if($post->post_type == 'rsvpmaker') {
 			$actions['switch_template'] = sprintf('<a href="%s">%s</a>', esc_url( admin_url('edit.php?post_type=rsvpmaker&page=rsvpmaker_template_list&apply_target='). $post->ID . '#applytemplate' ),  esc_html__( 'Switch Template','rsvpmaker'));
+			$template_id = get_post_meta( $post->ID, '_meet_recur', true );
+			if($template_id)
+				$actions['no_meeting'] = sprintf('<a href="%s">%s</a>', esc_url( admin_url('edit.php?post_type=rsvpmaker&page=rsvpmaker_template_list&t='). $template_id .'&nomeeting='. $post->ID .'#no-meeting-form' ),  esc_html__( 'No meeting (exception to schedule)','rsvpmaker'));
 		}
 		if(($post->post_type == 'rsvpmaker') || ($post->post_type == 'rsvpmaker_template'))
 			$actions['copy_to_template'] = sprintf('<a href="%s">%s</a>',esc_url(admin_url('?copy_to_rsvp_template=').$post->ID), esc_html__( 'Copy to New Template','rsvpmaker'));
@@ -3389,6 +3435,10 @@ if(!isset($_REQUEST['rsvpmail_unsubscribe']))
 //if they unsubscribed, don't pester them
 setcookie('rsvpmail_subscriber',1,time()+YEAR_IN_SECONDS);
 global $wpdb;
+
+// Get message_type if provided
+$message_type = !empty($_REQUEST['message_type']) ? sanitize_text_field($_REQUEST['message_type']) : '';
+
 ?>
 <!doctype html>
 <html>
@@ -3399,49 +3449,68 @@ global $wpdb;
 body {background-color: #000;}
 #main {background-color: #FFF; max-width: 600px; margin-left: auto; margin-right: auto; margin-top: 25px; padding: 25px;}
 h1 {font-size: 20px;}
+.section {margin-top: 20px; padding: 15px; border: 1px solid #ccc; border-radius: 5px;}
+.unsub-option {margin: 10px 0;}
 </style>
 </head>
 <body>
 <div id="main">
 <h1><?php bloginfo( 'name' ); echo ' - '. esc_html__( 'Email Unsubscribe'); ?></h1>
 <?php
-if(isset($_POST['rsvpmail_unsubscribe']) && wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION ) )
+
+// Handle form submissions
+if(isset($_POST['unsubscribe_action']) && wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION ) )
 {
-$e = sanitize_text_field(strtolower(trim($_POST['rsvpmail_unsubscribe'])));
-if(!rsvpmail_contains_email($e))
-	echo 'Error: invalid email address';
-else
-	{
-	rsvpmail_add_problem($e,'unsubscribed');
-	echo '<p>'. esc_html__( 'Unsubscribed','rsvpmaker').'<strong> '. esc_html($e).'</strong> '. esc_html__( 'from website email lists','rsvpmaker').'</p>';
-	$msg = 'RSVPMaker unsubscribe: '.$e;
-	$chimp_options = get_option('chimp', array());
-	if(!empty($chimp_options) && !empty($chimp_options["chimp-key"]))
-	{
-	$apikey = $chimp_options["chimp-key"];
-	$listId = $chimp_options["chimp-list"];
-	$MailChimp = new MailChimpRSVP($apikey);
-	$result = $MailChimp->patch("lists/$listId/members/".md5(strtolower($e)), array(
-				'status' => 'unsubscribed'));
-	if($MailChimp->success())
-		{
-		echo '<p>'. esc_html__( 'Unsubscribed from MailChimp email list','rsvpmaker').': '. esc_html($listId).'</p>';
-		$msg .= "\n\nRemoved from MailChimp list";
-		}
+	$e = sanitize_text_field(strtolower(trim($_POST['rsvpmail_unsubscribe'])));
+	$action = sanitize_text_field($_POST['unsubscribe_action']);
+	
+	if(!rsvpmail_contains_email($e))
+		echo 'Error: invalid email address';
 	else
-		{
-		echo '<p>'. esc_html__( 'Error attempting to unsubscribe from MailChimp email list','rsvpmaker').': '. esc_html($listId).'</p>';	
-		$msg .= "\n\nMailChimp unsubscribe error";
+	{
+		if($action === 'type' && !empty($_POST['message_type'])) {
+			// Unsubscribe from specific message type
+			$msg_type = sanitize_text_field($_POST['message_type']);
+			rsvpmail_add_type_unsubscribe($e, $msg_type);
+			echo '<p>'. esc_html__( 'Unsubscribed','rsvpmaker').' <strong>'. esc_html($e).'</strong> '. esc_html__( 'from','rsvpmaker').' <strong>'. esc_html($msg_type).'</strong>.</p>';
+			$msg = sprintf('RSVPMaker unsubscribe: %s from message type: %s', $e, $msg_type);
 		}
-	}
+		else if($action === 'all') {
+			// Unsubscribe from all messages
+			rsvpmail_add_problem($e,'unsubscribed');
+			echo '<p>'. esc_html__( 'Unsubscribed','rsvpmaker').'<strong> '. esc_html($e).'</strong> '. esc_html__( 'from website email lists','rsvpmaker').'</p>';
+			$msg = 'RSVPMaker unsubscribe: '.$e;
+			
+			// Update MailChimp if connected
+			$chimp_options = get_option('chimp', array());
+			if(!empty($chimp_options) && !empty($chimp_options["chimp-key"]))
+			{
+				$apikey = $chimp_options["chimp-key"];
+				$listId = $chimp_options["chimp-list"];
+				$MailChimp = new MailChimpRSVP($apikey);
+				$result = $MailChimp->patch("lists/$listId/members/".md5(strtolower($e)), array(
+							'status' => 'unsubscribed'));
+				if($MailChimp->success())
+					{
+					echo '<p>'. esc_html__( 'Unsubscribed from MailChimp email list','rsvpmaker').': '. esc_html($listId).'</p>';
+					$msg .= "\n\nRemoved from MailChimp list";
+					}
+				else
+					{
+					echo '<p>'. esc_html__( 'Error attempting to unsubscribe from MailChimp email list','rsvpmaker').': '. esc_html($listId).'</p>';	
+					$msg .= "\n\nMailChimp unsubscribe error";
+					}
+			}
+		}
 
-	wp_mail(get_option('admin_email'), $e.' '. esc_html__( 'unsubscribed','rsvpmaker').': '.get_option('blogname').' (RSVPMaker)',$msg);
-
-	do_action('rsvpmail_unsubscribe',$e);
+		wp_mail(get_option('admin_email'), $e.' '. esc_html__( 'unsubscribed','rsvpmaker').': '.get_option('blogname').' (RSVPMaker)',$msg);
+		do_action('rsvpmail_unsubscribe',$e, !empty($msg_type) ? $msg_type : 'all');
 	}
 }
-if(isset($_POST['change_to'])) {
+
+if(isset($_POST['change_to']) && wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION )) {
 	$to = sanitize_text_field($_POST['change_to']);
+	$e = sanitize_text_field(strtolower(trim($_POST['rsvpmail_unsubscribe'])));
 	if(is_email($to)) {
 		$native = rsvpmaker_guest_list_lookup_by_email ($e);
 		rsvpmaker_guest_list_add($to,$native->first_name,$native->last_name,$native->segment,0);
@@ -3450,28 +3519,73 @@ if(isset($_POST['change_to'])) {
 	else
 		echo '<p>Error: new email is invalid</p>';
 }
+
 if(isset($_GET['rsvpmail_unsubscribe']))
 {
 $e = sanitize_text_field(trim($_GET['rsvpmail_unsubscribe']));
+$message_type = !empty($_GET['message_type']) ? sanitize_text_field($_GET['message_type']) : '';
+
+// Get human-readable message types
+$message_types = rsvpmail_get_standard_message_types();
+$message_type_label = !empty($message_type) && isset($message_types[$message_type]) ? $message_types[$message_type] : '';
+
 ?>
-<form method="post" action="<?php echo esc_url( site_url() ); ?>">
-<?php wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD ); ?>
-<input type="text" name="rsvpmail_unsubscribe" value="<?php echo esc_attr($e); ?>">
-<button><?php  esc_html_e('Unsubscribe','rsvpmaker'); ?></button>
-</form>
+
+<?php if(!empty($message_type) && !empty($message_type_label)) { ?>
+	<div class="section">
+		<h2><?php esc_html_e('Unsubscribe Options', 'rsvpmaker'); ?></h2>
+		<p><?php echo sprintf(esc_html__('You were sent an email about: %s', 'rsvpmaker'), esc_html($message_type_label)); ?></p>
+		
+		<form method="post" action="<?php echo esc_url( site_url() ); ?>">
+			<?php wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD ); ?>
+			<input type="hidden" name="rsvpmail_unsubscribe" value="<?php echo esc_attr($e); ?>">
+			
+			<div class="unsub-option">
+				<h3><?php esc_html_e('Option 1: Unsubscribe from this type of email only', 'rsvpmaker'); ?></h3>
+				<p><?php echo sprintf(esc_html__('You will continue to receive other types of emails from %s', 'rsvpmaker'), esc_html(get_bloginfo('name'))); ?></p>
+				<input type="hidden" name="unsubscribe_action" value="type">
+				<input type="hidden" name="message_type" value="<?php echo esc_attr($message_type); ?>">
+				<button><?php echo sprintf(esc_html__('Unsubscribe from %s only', 'rsvpmaker'), esc_html($message_type_label)); ?></button>
+			</div>
+		</form>
+		
+		<form method="post" action="<?php echo esc_url( site_url() ); ?>">
+			<?php wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD ); ?>
+			<input type="hidden" name="rsvpmail_unsubscribe" value="<?php echo esc_attr($e); ?>">
+			
+			<div class="unsub-option">
+				<h3><?php esc_html_e('Option 2: Unsubscribe from all emails', 'rsvpmaker'); ?></h3>
+				<p><?php esc_html_e('You will no longer receive any emails from this site.', 'rsvpmaker'); ?></p>
+				<input type="hidden" name="unsubscribe_action" value="all">
+				<button><?php esc_html_e('Unsubscribe from all emails', 'rsvpmaker'); ?></button>
+			</div>
+		</form>
+	</div>
+<?php } else { ?>
+	<!-- No message_type specified, show traditional form -->
+	<form method="post" action="<?php echo esc_url( site_url() ); ?>">
+		<?php wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD ); ?>
+		<input type="hidden" name="unsubscribe_action" value="all">
+		<input type="email" name="rsvpmail_unsubscribe" value="<?php echo esc_attr($e); ?>" required>
+		<button><?php  esc_html_e('Unsubscribe','rsvpmaker'); ?></button>
+	</form>
+<?php } ?>
+
 <?php
 $native = rsvpmaker_guest_list_lookup_by_email ($e);
 if($native) {
 ?>
-<h3>Or: Change Email</h3>
-<form method="post" action="<?php echo esc_url( site_url() ); ?>">
-<?php wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD ); ?>
-<p>Change From<br>
-<input type="email" name="rsvpmail_unsubscribe" value="<?php echo esc_attr($e); ?>">
-<p>Change To<br>
-<input type="email" name="change_to">
-<button><?php  esc_html_e('Change Email','rsvpmaker'); ?></button>
-</form>
+	<div class="section">
+		<h3><?php esc_html_e('Or: Change Email', 'rsvpmaker'); ?></h3>
+		<form method="post" action="<?php echo esc_url( site_url() ); ?>">
+			<?php wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD ); ?>
+			<p><?php esc_html_e('Change From', 'rsvpmaker'); ?><br>
+			<input type="email" name="rsvpmail_unsubscribe" value="<?php echo esc_attr($e); ?>">
+			<p><?php esc_html_e('Change To', 'rsvpmaker'); ?><br>
+			<input type="email" name="change_to">
+			<button><?php  esc_html_e('Change Email','rsvpmaker'); ?></button>
+		</form>
+	</div>
 <?php
 }
 
@@ -3682,6 +3796,7 @@ function rsvp_message_via_template ($rsvpdata,$slug,$event) {
 function rsvp_notifications_via_template ($rsvp,$rsvp_to,$rsvpdata) {
 global $post;
 global $rsvp_options;
+global $rsvpmaker_message_type;
 include_once 'rsvpmaker-ical.php';
 
 $confirm_on_payment = get_post_meta($post->ID,'_rsvp_confirmation_after_payment',true);
@@ -3704,6 +3819,7 @@ foreach($rsvpdata as $field => $value)
 	$rsvp_to_array = explode(",", $rsvp_to);
 	$rsvp_to_array = apply_filters('rsvp_to_array',$rsvp_to_array);
 	// error_log('rsvp_notifications_via_template rsvp_to_array: '.var_export($rsvp_to_array,true));
+	$rsvpmaker_message_type = RSVP_MESSAGE_TYPE_NOTIFICATION;
 	foreach($rsvp_to_array as $to)
 	{
 	$mail["to"] = trim($to);
@@ -3712,6 +3828,7 @@ foreach($rsvpdata as $field => $value)
 	$mail["fromname"] = $rsvp["first"].' '.$rsvp["last"];
 	$mail["subject"] = $notification_subject;
 	$mail["html"] = wpautop($notification_body);
+	$mail["message_type"] = RSVP_MESSAGE_TYPE_NOTIFICATION;
 	// error_log('3650 rsvp_notifications_via_template sending to rsvpmaker_tx_email '.$mail["to"].' subject: '.$mail["subject"].' '.var_export($mail,true));
 	rsvpmaker_tx_email($post, $mail);
 	}
@@ -3740,6 +3857,8 @@ foreach($rsvpdata as $field => $value)
 	$mail["from"] = $rsvp_to_array[0];
 	$mail["fromname"] = get_bloginfo('name');
 	$mail["subject"] = $confirmation_subject;
+	$mail["message_type"] = RSVP_MESSAGE_TYPE_CONFIRMATION;
+	$rsvpmaker_message_type = RSVP_MESSAGE_TYPE_CONFIRMATION;
 	rsvpmaker_tx_email($post, $mail);	
 }
 
@@ -3838,6 +3957,7 @@ $notification_body = str_replace('[rsvpdetails]',$details,$notification_body);
 
 $url = get_permalink($rsvp['event']);
 $url = add_query_arg('rsvp',$rsvp['id'],$url);
+$url = add_query_arg('k',rsvpmaker_update_key($rsvp['id'],$rsvp['event']),$url);
 $url = add_query_arg('e',$rsvp['email'],$url);
 
 $notification_body = str_replace('[rsvpupdate]',sprintf('<a href="%s">Complete Registration</a>',$url),$notification_body);
@@ -3858,6 +3978,7 @@ function rsvp_confirmation_after_payment ($rsvp_id) {
 	global $post;
 	global $rsvp_options;
 	global $wpdb;
+	global $rsvpmaker_message_type;
 	$rsvp_id = intval($rsvp_id);
 	$sql = "SELECT * FROM ".$wpdb->prefix."rsvpmaker WHERE id=".intval($rsvp_id);
 	$rsvp = (array) $wpdb->get_row($sql);
@@ -3915,6 +4036,8 @@ function rsvp_confirmation_after_payment ($rsvp_id) {
 	$mail["ical"] = rsvpmaker_to_ical_email ($post->ID, $rsvp_to, $rsvp["email"]);
 	$mail["subject"] = $notification_subject;
 	$mail["html"] = $payment_confirmation_message . wpautop($notification_body);
+	$mail["message_type"] = RSVP_MESSAGE_TYPE_CONFIRMATION;
+	$rsvpmaker_message_type = RSVP_MESSAGE_TYPE_CONFIRMATION;
 	rsvpmaker_tx_email($post, $mail);	
 }
 
@@ -5388,7 +5511,7 @@ function get_rsvpmailer_tx_block_template( $edit = false ) {
 	elseif(empty($content)) {
 		$content = '<!-- wp:rsvpmaker/emailbody -->
 <div class="wp-block-rsvpmaker-emailbody" style="background-color:#efefef;color:#000;padding:5px"><!-- wp:rsvpmaker/emailcontent {"backgroundColor":"#ffffff"} -->
-<div class="wp-block-rsvpmaker-emailcontent" style="background-color:#ffffff;color:#000;padding:5px;margin-left:auto;margin-right:auto;max-width:600px;border:thin solid gray;min-height:20px;margin-bottom:5px"><!-- wp:rsvpmaker/placeholder {"text":"Dynamic email content will be inserted here"} /--></div>
+<div class="wp-block-rsvpmaker-emailcontent" style="background-color:#ffffff;color:#000;padding:5px;margin-left:auto;margin-right:auto;max-width:600px;border:thin solid gray;min-height:20px;margin-bottom:5px"><!-- wp:rsvpmaker/placeholder {"text":"Dynamic email content will be inserted above. Text entered in the placeholder block is only visibile to editors and will not appear in the final email."} /--></div>
 <!-- /wp:rsvpmaker/emailcontent -->
 
 <!-- wp:rsvpmaker/emailcontent -->
@@ -5434,7 +5557,7 @@ function get_rsvpmailer_default_block_template($edit = false) {
 <div class="wp-block-rsvpmaker-emailbody" style="background-color:#efefef;color:#000;padding:5px"><!-- wp:rsvpmaker/emailcontent {"backgroundColor":"#ffffff"} -->
 <div class="wp-block-rsvpmaker-emailcontent" style="background-color:#ffffff;color:#000;padding:5px;margin-left:auto;margin-right:auto;max-width:600px;border:thin solid gray;min-height:20px;margin-bottom:5px">
 <!-- wp:paragraph {"placeholder":"Add email content here"} --><p></p><!-- /wp:paragraph -->
-<!-- wp:rsvpmaker/placeholder {"text":"Dynamic email content will be inserted here"} /--></div>
+<!-- wp:rsvpmaker/placeholder {"text":"Dynamic email content will be inserted above. Text entered in the placeholder block is only visibile to editors and will not appear in the final email."} /--></div>
 <!-- /wp:rsvpmaker/emailcontent -->
 
 <!-- wp:rsvpmaker/emailcontent -->
@@ -5647,7 +5770,7 @@ function rsvpmaker_guest_list_add($email, $first_name = '', $last_name='', $segm
 	$output = '';
 	$id = $exists = $confirmed = 0;
 	$table = rsvpmaker_guest_list_table();
-	$sql = $wpdb->prepare("SELECT * FROM %i where email LIKE %s",$table,$email);
+	$sql = $wpdb->prepare("SELECT * FROM %i where LOWER(email) = LOWER(%s)",$table,$email);
 	$row = $wpdb->get_row($sql);
 	$is_problem = rsvpmail_is_problem($email);
 	if(!empty($row)) {
@@ -6009,13 +6132,18 @@ function rsvpmaker_email_textarea($segment = '') {
 	}
 
 	if ( ! empty( $array ) ) {
+		$count = 0;
 		foreach ( $array as $linenumber => $cells ) {
 				$email = $cells[0];
 				if(rsvpmail_contains_email($email)) {
 					$first_name = empty($cells[1]) ? '' : trim($cells[1]);
 					$last_name = empty($cells[2]) ? '' : trim($cells[2]);
 					rsvpmaker_guest_list_add($email, $first_name, $last_name,$segment);
+					$count++;
 				}
+		}
+		if($count) {
+			echo '<p>' . sprintf( _n( '%d email added.', '%d emails added.', $count ), $count ) . '</p>';
 		}
 	}
 }
@@ -6035,6 +6163,7 @@ function rsvpmaker_email_upload_to_array($segment = '') {
 	}
 
 	if ( ! empty( $csv_array ) ) {
+		$count = 0;
 		$segments = get_option('rsvpmail_segments');
 		foreach ( $csv_array as $linenumber => $cells ) {
 				$email = $cells[0];
@@ -6052,7 +6181,11 @@ function rsvpmaker_email_upload_to_array($segment = '') {
 						}
 					}
 					rsvpmaker_guest_list_add($email, $first_name, $last_name,$segment,$active);
+					$count++;
 				}
+		}
+		if($count) {
+			echo '<p>' . sprintf( _n( '%d email added.', '%d emails added.', $count ), $count ) . '</p>';
 		}
 	}
 }
@@ -6060,19 +6193,19 @@ function rsvpmaker_email_upload_to_array($segment = '') {
 function rsvpmaker_email_to_name($to) {
 	$name = '';
 	global $wpdb;
-	$sql = $wpdb->prepare("select display_name from %i WHERE user_email LIKE %s ",$wpdb->users,$to);
+	$sql = $wpdb->prepare("select display_name from %i WHERE LOWER(user_email) = LOWER(%s) ",$wpdb->users,$to);
 	$name .= $wpdb->get_var($sql);
 	if(!empty($name)) {
 		return $name;
 	}
-	$sql = $wpdb->prepare("select * from %i WHERE email LIKE %s ",$wpdb->prefix."rsvpmaker",$to);
+	$sql = $wpdb->prepare("select * from %i WHERE LOWER(email) = LOWER(%s) ",$wpdb->prefix."rsvpmaker",$to);
 	$row = $wpdb->get_row($sql);
 	if(!empty($row->first) || !empty($row->last)) {
 		$name .= $row->first.' '.$row->last;
 		return $name;
 	}
 	$table = rsvpmaker_guest_list_table();
-	$sql = $wpdb->prepare("select * from %i WHERE email LIKE %s ",$table,$to);
+	$sql = $wpdb->prepare("select * from %i WHERE LOWER(email) = LOWER(%s) ",$table,$to);
 	$row = $wpdb->get_row($sql);
 	if(!empty($row->first_name) || !empty($row->last_name)) {
 		$name = $row->first_name.' '.$row->last_name;
@@ -6103,7 +6236,7 @@ function rsvpmaker_on_guest_email_list($email, $checkuserlist = true) {
 	global $wpdb;
 	if($checkuserlist)
 	{
-		$sql = $wpdb->prepare("select ID from %i WHERE user_email LIKE %s ",$wpdb->users,$email);
+		$sql = $wpdb->prepare("select ID from %i WHERE LOWER(user_email) = LOWER(%s) ",$wpdb->users,$email);
 		$id = $wpdb->get_var($sql);
 		if($id) {
 			return true;
@@ -6111,7 +6244,7 @@ function rsvpmaker_on_guest_email_list($email, $checkuserlist = true) {
 	}
 	$table = rsvpmaker_guest_list_table();
 	
-	return $wpdb->get_row($wpdb->prepare("select * from %i WHERE email LIKE %s ",$table,$email));
+	return $wpdb->get_row($wpdb->prepare("select * from %i WHERE LOWER(email) = LOWER(%s) ",$table,$email));
 }
 
 function rsvpmaker_emailpostorposts($atts) {
@@ -6459,10 +6592,18 @@ function rsvpmail_process_promo_callback( $post_id ) {
 }
 
 function rsvpmail_replace_placeholders($content,$description='') {
+	global $rsvpmaker_message_type;
 	$from_options = get_rsvpemail_from_settings();
 	$address = !empty($from_options['mailing_address']) ? $from_options['mailing_address'] : '';
 	$company = !empty($from_options['company']) ? $from_options['company'] : get_bloginfo('name');
-	$content = str_replace('*|UNSUB|*',site_url('?rsvpmail_unsubscribe=*|EMAIL|*&rmail=1'),$content);
+	
+	// Build unsubscribe URL with message_type parameter if available
+	$unsub_url = site_url('?rsvpmail_unsubscribe=*|EMAIL|*&rmail=1');
+	if(!empty($rsvpmaker_message_type)) {
+		$unsub_url = site_url('?rsvpmail_unsubscribe=*|EMAIL|*&rmail=1&message_type='.urlencode($rsvpmaker_message_type));
+	}
+	
+	$content = str_replace('*|UNSUB|*',$unsub_url,$content);
 	$content = str_replace('*|REWARDS|*','',$content);
 	$content = str_replace('*|LIST:DESCRIPTION|*',$description,$content);
 	$content = str_replace('*|LIST:ADDRESS|*',$address,$content);
@@ -6506,9 +6647,17 @@ function rsvpmaker_email_html ($post_or_html, $post_id = 0) {
 }
 
 function add_rsvpmail_arg($match) {
+	global $rsvpmaker_message_type;
 	//remove and restore mailchimp coding if present
 	$link = str_replace('*|EMAIL|*','EMAILEMAIL',$match[1]);
-	$link = str_replace('*|UNSUB|*',site_url('?rsvpmail_unsubscribe=*|EMAIL|*'),$link);
+	
+	// Build unsubscribe URL with message_type parameter if available
+	$unsub_url = site_url('?rsvpmail_unsubscribe=*|EMAIL|*');
+	if(!empty($rsvpmaker_message_type)) {
+		$unsub_url .= '&message_type='.urlencode($rsvpmaker_message_type);
+	}
+	
+	$link = str_replace('*|UNSUB|*',$unsub_url,$link);
 	$link = 'href="'.add_query_arg('rmail','1',$link).'"';
 	$link = str_replace('EMAILEMAIL','*|EMAIL|*',$link);
 	return $link;
@@ -7583,6 +7732,7 @@ function rsvpmaker_lookup_copy_email_send( $event, $row ) {
 			'e'    => $row->email,
 			'copy' => (int) $row->id,
 			't'    => time(),
+			'k'    => rsvpmaker_update_key( (int) $row->id, (int) $row->event ),
 		),
 		get_permalink( $event )
 	) . '#rsvpnow';
@@ -7621,6 +7771,7 @@ function rsvpmaker_lookup_update_email_send( $event, $row ) {
 			'e'      => $row->email,
 			'update' => (int) $row->id,
 			't'      => time(),
+			'k'      => rsvpmaker_update_key( (int) $row->id, $event ),
 		),
 		get_permalink( $event )
 	) . '#rsvpnow';
@@ -7651,8 +7802,11 @@ function ajax_rsvp_email_lookup( $email, $event, $send_requested = false ) {
 
 	$wpdb->show_errors();
 
+	// Exact match only: LIKE wildcards (% and _) must never let a visitor probe for addresses.
+	$email = trim( $email );
+
 	$sql = $wpdb->prepare(
-		'SELECT * FROM ' . $wpdb->prefix . 'rsvpmaker WHERE email LIKE %s AND event=%d AND master_rsvp=0 ORDER BY id DESC',
+		'SELECT * FROM ' . $wpdb->prefix . 'rsvpmaker WHERE LOWER(email) = LOWER(%s) AND event=%d AND master_rsvp=0 ORDER BY id DESC',
 		$email,
 		$event
 	);
@@ -7660,7 +7814,7 @@ function ajax_rsvp_email_lookup( $email, $event, $send_requested = false ) {
 	$row = $wpdb->get_row( $sql );
 
 	$sql_any = $wpdb->prepare(
-		'SELECT * FROM ' . $wpdb->prefix . 'rsvpmaker WHERE email LIKE %s AND master_rsvp=0 ORDER BY id DESC',
+		'SELECT * FROM ' . $wpdb->prefix . 'rsvpmaker WHERE LOWER(email) = LOWER(%s) AND master_rsvp=0 ORDER BY id DESC',
 		$email
 	);
 
@@ -7675,7 +7829,7 @@ function ajax_rsvp_email_lookup( $email, $event, $send_requested = false ) {
 	}
 
 	if ( ! empty( $row ) ) {
-		$throttle_key = 'rsvpmaker_lookup_mail_update_' . md5( strtolower( trim( $email ) ) . '|' . (int) $event );
+		$throttle_key = 'rsvpmaker_lookup_mail_update_' . md5( strtolower( trim( $row->email ) ) . '|' . (int) $event );
 		if ( ! get_transient( $throttle_key ) ) {
 			$sent = rsvpmaker_lookup_update_email_send( $event, $row );
 			if ( $sent ) {
@@ -7687,7 +7841,7 @@ function ajax_rsvp_email_lookup( $email, $event, $send_requested = false ) {
 	}
 
 	if ( ! empty( $any_row ) ) {
-		$throttle_key = 'rsvpmaker_lookup_mail_copy_' . md5( strtolower( trim( $email ) ) . '|' . (int) $event );
+		$throttle_key = 'rsvpmaker_lookup_mail_copy_' . md5( strtolower( trim( $any_row->email ) ) . '|' . (int) $event );
 		if ( ! get_transient( $throttle_key ) ) {
 			$sent = rsvpmaker_lookup_copy_email_send( $event, $any_row );
 			if ( $sent ) {
@@ -7956,7 +8110,7 @@ $inguest = [];
 		{
 		$email = strtolower($email);
 		if(!empty($_POST["in_guestlist"])) {
-			$sql = $wpdb->prepare( "SELECT email FROM %i WHERE email LIKE %s", $guestlist, $email );
+			$sql = $wpdb->prepare( "SELECT email FROM %i WHERE LOWER(email) = LOWER(%s)", $guestlist, $email );
 			$in = $wpdb->get_var( $sql );
 			if($in)
 				{

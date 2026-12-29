@@ -640,7 +640,7 @@ function rsvpmaker_upcoming( $atts = array() ) {
 
 		$demo .= "<div><strong>Output:</strong></div>\n";
 
-		echo wp_kses_post($demo);
+		echo wp_kses($demo, dcarr_kses_form());
 
 	}
 
@@ -677,7 +677,7 @@ function rsvpmaker_upcoming( $atts = array() ) {
 
 			if ( $format == 'compact' ) {
 
-				echo wp_kses_post( rsvpmaker_compact_format( $post ) );
+				echo wp_kses( rsvpmaker_compact_format( $post ), dcarr_kses_form() );
 
 				continue;
 
@@ -685,25 +685,25 @@ function rsvpmaker_upcoming( $atts = array() ) {
 
 				$atts['show_form'] = 1;
 
-				$content = rsvpmaker_compact_format( $post, $atts );
+				echo wp_kses( rsvpmaker_compact_format( $post, $atts ), dcarr_kses_form() );
 
 			} elseif ( $format == 'form' ) {
 
 				// form only
 
-				echo wp_kses_post( rsvpmaker_form( $post ) );
+				echo wp_kses( rsvpmaker_form( $post ), dcarr_kses_form() );
 
 				continue;
 
 			} elseif ( $format == 'button_only' ) {
 
-				echo wp_kses_post( get_rsvp_link( $post->ID ) );
+				echo wp_kses( get_rsvp_link( $post->ID ), dcarr_kses_form() );
 
 				continue;
 
 			} elseif ( $format == 'embed_dateblock' ) {
 
-				echo wp_kses_post( rsvpmaker_embed_dateblock( $atts ) );
+				echo wp_kses( rsvpmaker_embed_dateblock( $atts ), dcarr_kses_form() );
 
 				continue;
 
@@ -726,16 +726,16 @@ if(!empty($atts['featured_image']) && has_post_thumbnail()) {
 
 			if ( $format == 'excerpt' ) {
 
-				echo wp_kses_post( rsvpmaker_excerpt( $post ) );
+				echo wp_kses( rsvpmaker_excerpt( $post ), dcarr_kses_form() );
 
 			} elseif ( $format == 'with_form' ) {
 
-				echo wp_kses_post( rsvpmaker_form( $post, do_blocks( '<!-- wp:rsvpmaker/rsvpdateblock /-->'. $post->post_content ) ) );
+				echo wp_kses( rsvpmaker_form( $post, do_blocks( '<!-- wp:rsvpmaker/rsvpdateblock /-->'. $post->post_content ) ), dcarr_kses_form() );
 
 			} 
 			elseif ( $format == 'headline_date_button' ) {
 
-				echo wp_kses_post( rsvpmaker_excerpt( $post, false ) );
+				echo wp_kses( rsvpmaker_excerpt( $post, false ), dcarr_kses_form() );
 
 			}
 			else {
@@ -1722,11 +1722,11 @@ function rsvpmaker_compact_format( $post, $atts = array() ) {
 
 	if ( isset( $atts['show_form'] ) ) {
 
-		echo wp_kses_post( rsvpmaker_form( $atts ) );
+		echo wp_kses( rsvpmaker_form( $atts ), dcarr_kses_form() );
 
 	} else {
 
-		echo wp_kses_post( get_rsvp_link( $post_id ) );
+		echo wp_kses( get_rsvp_link( $post_id ), dcarr_kses_form() );
 
 	}
 
@@ -1842,7 +1842,6 @@ function rsvpmaker_replay_form( $event_id ) {
 
 	$permalink         = get_permalink( $post->ID );
 	$form              = get_post_meta( $event_id, '_rsvp_form', true );
-	$captcha           = get_post_meta( $event_id, '_rsvp_captcha', true );
 	$rsvp_instructions = get_post_meta( $event_id, '_rsvp_instructions', true );
 	ob_start();
 	if ( isset( $_GET['err'] ) ) {
@@ -1864,24 +1863,10 @@ function rsvpmaker_replay_form( $event_id ) {
 	<?php
 	rsvpmaker_basic_form( $form );
 
-	if ( $captcha ) {
-		?>
-<p><img src="<?php echo esc_url( plugins_url( '/captcha/captcha_ttf.php', __FILE__ ) ); ?>" alt="CAPTCHA image">
-<br />
-		<?php  esc_html_e( 'Type the hidden security message', 'rsvpmaker' ); ?>:<br />                    
-<input maxlength="10" size="10" name="captcha" type="text" />
-</p>
-
-		<?php
-
-		do_action( 'rsvpmaker_after_captcha' );
-
-	}
 	global $rsvp_required_field;
 	$rsvp_required_field['email'] = 'email';// at a minimum
 
 	if ( function_exists( 'rsvpmaker_recaptcha_output' ) ) {
-
 		rsvpmaker_recaptcha_output();
 	}
 
@@ -2095,8 +2080,12 @@ function get_rsvp_link_custom( $post_id = 0, $rsvp_link_template ='' ) {
 	if($rsvp_id) 
 	{
 		if($wpdb->get_var($wpdb->prepare("SELECT id from %i where id=%d",$wpdb->prefix."rsvpmaker",$rsvp_id))) {
-			$rsvplink = add_query_arg(array('update'=>$rsvp_id,'t'=>time()),$rsvplink);
-			$rsvp_link_template = preg_replace('/>[^<]+<\/a>/','>'.$rsvp_options['update_rsvp'].'</a>',$rsvp_link_template);	
+			$update_args = array('update'=>$rsvp_id,'t'=>time());
+			// $rsvp_id comes from the request/cookie here: only pass a key along if the requester already holds authority.
+			if(rsvpmaker_can_modify_rsvp($rsvp_id,$post_id))
+				$update_args['k'] = rsvpmaker_update_key($rsvp_id,$post_id);
+			$rsvplink = add_query_arg($update_args,$rsvplink);
+			$rsvp_link_template = preg_replace('/>[^<]+<\/a>/','>'.$rsvp_options['update_rsvp'].'</a>',$rsvp_link_template);
 		}
 	}
 	if ( ! is_user_logged_in() && get_post_meta( $post_id, '_rsvp_login_required', true ) ) {
@@ -2144,7 +2133,8 @@ function get_rsvp_link( $post_id = 0, $justlink = false, $email = '', $rsvp_id =
 		$rsvplink = add_query_arg( 'e', $email, $rsvplink );
 
 	if($rsvp_id) {
-		$rsvplink = add_query_arg(array('update'=>$rsvp_id,'t'=>time()),$rsvplink);
+		// $rsvp_id is passed by trusted server code (confirmations, reminders), so a signed key is included.
+		$rsvplink = add_query_arg(array('update'=>$rsvp_id,'t'=>time(),'k'=>rsvpmaker_update_key($rsvp_id,$post_id)),$rsvplink);
 		$rsvp_link_template = preg_replace('/>[^<]+<\/a>/','>'.$rsvp_options['update_rsvp'].'</a>',$rsvp_link_template);
 	}
 	$rsvplink .= '#rsvpnow';
@@ -2883,8 +2873,8 @@ function rsvpmaker_timezone_converter( $atts ) {
 	$id              = 'convert' . strtotime( $time ) . rand();
 	$end             = ( isset( $atts['end'] ) ) ? $atts['end'] : '';
 	$format          = ( isset( $atts['format'] ) ) ? $atts['format'] : '';
-	$nofluxbutton = (isset($atts['nofluxbutton'])) ? ' nofluxbutton="1" ' : '';
-	return sprintf( '<div class="tz_converter" id="%s" time="%s" end="%s" format="%s" server_timezone="%s" post_id="%d" timezone_abbrev="%s" tz_url="%s" %s></div>', esc_attr( $id ), esc_attr( $time ), esc_attr( $end ), esc_attr( $format ), esc_attr( $server_timezone ), esc_attr( $post_id ), esc_attr($abbrev), esc_attr($tz_url), $nofluxbutton );
+	$nofluxbutton = (isset($atts['nofluxbutton'])) ? ' data-nofluxbutton="1" ' : '';
+	return sprintf( '<div class="tz_converter" id="%s" data-post_id="%d" data-time="%s" data-end="%s" data-format="%s" data-server_timezone="%s" data-timezone_abbrev="%s" data-tz_url="%s" %s></div>', esc_attr( $id ), esc_attr( $post_id ), esc_attr( $time ), esc_attr( $end ), esc_attr( $format ), esc_attr( $server_timezone ), esc_attr($abbrev), esc_attr($tz_url), $nofluxbutton );
 }
 
 add_shortcode( 'timezone_converter', 'rsvpmaker_timezone_converter' );
@@ -3176,7 +3166,7 @@ function rsvpmaker_multi_event($atts = array()) {
 	<input type="submit" id="rsvpsubmit" style="<?php echo esc_attr(get_rsvp_submit_button_css()); ?>" name="Submit" value="<?php  esc_html_e( 'Submit', 'rsvpmaker' ); ?>" /> 
 	</form>
 	<?php
-	echo wp_kses_post( rsvp_form_jquery(array('options'=>$options,'events_to_add'=>$addmore)) );
+	echo wp_kses( rsvp_form_jquery(array('options'=>$options,'events_to_add'=>$addmore)), dcarr_kses_form() );
 	return ob_get_clean();
 }
 
@@ -3240,6 +3230,97 @@ function rsvp_report_this_post() {
 	format_rsvp_details( $results, false );
 	$o .= ob_get_clean();
 	return $o;
+}
+
+function rsvpmaker_get_payment_details_html( $post, $rsvprow, $profile ) {
+	global $rsvp_options;
+	$payment_details = '';
+
+	$details = rsvp_row_to_profile( $rsvprow );
+	if ( ! rsvpmaker_event_has_pricing( $post->ID ) || empty( $details['fee_total'] ) ) {
+		return $payment_details;
+	}
+
+	$rsvp_id = (int) $rsvprow['id'];
+	$invoice_id = (int) get_post_meta( $post->ID, '_open_invoice_' . $rsvp_id, true );
+	$paid = floatval( $details['amountpaid'] );
+	$charge = floatval( $details['owed'] );
+
+	if ( $invoice_id ) {
+		update_post_meta( $post->ID, '_invoice_' . $rsvp_id, $charge );
+	} else {
+		$invoice_id = 'rsvp' . add_post_meta( $post->ID, '_invoice_' . $rsvp_id, $charge );
+		add_post_meta( $post->ID, '_open_invoice_' . $rsvp_id, $invoice_id );
+	}
+
+	$payment_details .= '<div class="payment_details"><strong>' . esc_html__( 'Event Fees', 'rsvpmaker' ) . '</strong> <div class="payment_details_itemized">' . wp_kses_post( $details['payingfor'] ) . '</div></div>';
+	$payment_details .= '<p><em>' . esc_html__( 'If you update your RSVP, your total will be recalculated and prior payments will be credited before showing any new balance due.', 'rsvpmaker' ) . '</em></p>';
+
+	if ( $charge != $details['fee_total'] ) {
+		$payment_details .= '<p><strong>' . esc_html__( 'Previously Paid', 'rsvpmaker' ) . ' ' . number_format( $paid, 2, $rsvp_options['currency_decimal'], $rsvp_options['currency_thousands'] ) . ' ' . $rsvp_options['paypal_currency'] . '</strong></p>';
+		$payment_details .= '<p><strong>' . esc_html__( 'Balance Owed', 'rsvpmaker' ) . ' ' . number_format( $charge, 2, $rsvp_options['currency_decimal'], $rsvp_options['currency_thousands'] ) . ' ' . $rsvp_options['paypal_currency'] . '</strong></p>';
+	}
+
+	if ( $charge > 0 ) {
+		$gateway = get_rsvpmaker_payment_gateway();
+		if ( $gateway && $gateway != 'Cash or Custom' ) {
+			$payment_details = '<p>To complete your registration, please pay now.</p><div id="rsvp_payment_details_prompt">' . $payment_details . '</div>';
+		}
+
+		$currency = get_post_meta( $post->ID, '_rsvp_currency', true );
+		if ( empty( $currency ) ) {
+			$currency = $rsvp_options['paypal_currency'];
+		}
+
+		if ( $gateway == 'Stripe' ) {
+			$rsvprow['amount'] = $charge;
+			$rsvprow['rsvp_id'] = $rsvp_id;
+			$rsvprow['currency'] = strtolower( $currency );
+			$payment_details .= rsvpmaker_to_stripe( $rsvprow );
+		} elseif ( $gateway == 'Both Stripe and PayPal' ) {
+			$rsvprow['amount'] = $charge;
+			$rsvprow['rsvp_id'] = $rsvp_id;
+			$rsvprow['currency'] = strtolower( $currency );
+			$payment_details .= rsvpmaker_to_stripe( $rsvprow );
+			$payment_details .= '<p>' . esc_html__( 'Credit card processing by Stripe', 'rsvpmaker' ) . '</p>';
+			$payment_details .= '<p>' . esc_html__( 'Or pay with PayPal', 'rsvpmaker' ) . '</p>';
+			$payment_details .= rsvpmaker_paypal_button( $charge, $currency, $post->post_title, array( 'rsvp' => $rsvp_id, 'event' => $post->ID, 'is_gift_certificate' => ! empty( $profile['is_gift_certificate'] ) ) );
+		} elseif ( $gateway == 'Stripe via WP Simple Pay' ) {
+			$payment_details .= '<p>' . do_shortcode( '[stripe amount="' . ( $charge * 100 ) . '" description="' . htmlentities( $post->post_title ) . ' ' .  esc_html( $details['payingfor'] ) . '" ]' ) . '</p>';
+		} elseif ( $gateway == 'Cash or Custom' ) {
+			ob_start();
+			do_action( 'rsvpmaker_cash_or_custom', $charge, $invoice_id, $rsvp_id, $details, $profile, $post );
+			$payment_details .= ob_get_clean();
+		} elseif ( $gateway == 'PayPal REST API' ) {
+			$payment_details .= rsvpmaker_paypal_button( $charge, $currency, $post->post_title, array( 'rsvp' => $rsvp_id, 'event' => $post->ID, 'is_gift_certificate' => ! empty( $profile['is_gift_certificate'] ) ) );
+		}
+	}
+
+	return $payment_details;
+}
+
+function rsvpmaker_registration_saved_html( $event_id, $rsvp_id, $email = '' ) {
+	global $wpdb;
+	$post = get_post( (int) $event_id );
+	if ( empty( $post ) ) {
+		return '';
+	}
+
+	$sql = $wpdb->prepare( 'SELECT * FROM %i WHERE id=%d AND event=%d', $wpdb->prefix . 'rsvpmaker', (int) $rsvp_id, (int) $event_id );
+	if ( ! empty( $email ) ) {
+		$sql = $wpdb->prepare( 'SELECT * FROM %i WHERE id=%d AND event=%d AND email=%s', $wpdb->prefix . 'rsvpmaker', (int) $rsvp_id, (int) $event_id, sanitize_email( $email ) );
+	}
+	$rsvprow = $wpdb->get_row( $sql, ARRAY_A );
+	if ( empty( $rsvprow ) ) {
+		return '';
+	}
+
+	$profile = rsvp_row_to_profile( $rsvprow );
+	$payment_details = rsvpmaker_get_payment_details_html( $post, $rsvprow, $profile );
+	$rsvp_confirm = rsvp_get_confirm( $post->ID );
+	$rsvpconfirm = $rsvp_confirm . rsvpmaker_guestparty( (int) $rsvprow['id'], true );
+
+	return '<div id="rsvpconfirm"><h3>' . esc_html__( 'Registration Saved', 'rsvpmaker' ) . "</h3>\n" . $payment_details . $rsvpconfirm . '</div>';
 }
 
 
@@ -3354,8 +3435,9 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 	$e = get_rsvp_email();
 
 	$rsvp_id = get_rsvp_id( $e );
-	if ( $rsvp_id && $e ) {
-		$sql = $wpdb->prepare("SELECT * FROM %i WHERE id=%d AND email=%s AND event=%d",$wpdb->prefix . "rsvpmaker",$rsvp_id,$e,$post->ID);
+	$rsvp_authorized = ( $rsvp_id && $e && rsvpmaker_can_modify_rsvp( $rsvp_id, $post->ID ) );
+	if ( $rsvp_authorized ) {
+		$sql = $wpdb->prepare("SELECT * FROM %i WHERE id=%d AND LOWER(email)=LOWER(%s) AND event=%d",$wpdb->prefix . "rsvpmaker",$rsvp_id,$e,$post->ID);
 		$rsvprow = $wpdb->get_row( $sql, ARRAY_A );
 
 		if(!$rsvprow) {
@@ -3392,7 +3474,7 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 
 	}
 
-	if ( isset( $_GET['rsvp'] ) && wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION )) {
+	if ( isset( $_GET['rsvp'] ) && wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION ) && rsvpmaker_can_modify_rsvp( intval( $_GET['rsvp'] ), $post->ID )) {
 
 		$rsvp_confirm = rsvp_get_confirm( $post->ID );
 
@@ -3412,7 +3494,7 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 
 <h4>' . $rsvp_options['update_rsvp'] . '?</h4>	
 
-<p><a href="' . esc_url_raw( $permalink . 'update=' . $rsvp_id . '&e=' . $rsvprow['email'] ) .'&t='.time(). '#rsvpnow">' . esc_html__( 'Yes', 'rsvpmaker' ) . '</a>, ' . esc_html__( 'I want to update this record for ', 'rsvpmaker' ) .  esc_html( $rsvprow['first'] . ' ' . $rsvprow['last'] ) . '</p>
+<p><a href="' . esc_url_raw( $permalink . 'update=' . $rsvp_id . '&e=' . $rsvprow['email'] . '&k=' . rsvpmaker_update_key( $rsvp_id, $post->ID ) ) .'&t='.time(). '#rsvpnow">' . esc_html__( 'Yes', 'rsvpmaker' ) . '</a>, ' . esc_html__( 'I want to update this record for ', 'rsvpmaker' ) .  esc_html( $rsvprow['first'] . ' ' . $rsvprow['last'] ) . '</p>
 <p>Or <a href="' . esc_url_raw( $permalink . 'new='.$post->ID.'&t='.time()). '#rsvpnow">' . esc_html__( 'New Entry', 'rsvpmaker' ) . '</a></p>
 
 ';
@@ -3435,84 +3517,7 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 			$rsvpconfirm .= '<div class="rsvpdetails"><p>' . esc_html__( 'Your RSVP', 'rsvpmaker' ) . ": $answer</p>\n";
 
 			$profile = $details = rsvp_row_to_profile( $rsvprow );
-			if ( rsvpmaker_event_has_pricing( $post->ID ) && isset( $details['fee_total'] ) && $details['fee_total'] ) {
-
-				$payment_details = '';
-
-				$invoice_id = (int) get_post_meta( $post->ID, '_open_invoice_' . $rsvp_id, true );
-
-				$paid = floatval($details['amountpaid']);
-
-				$charge = floatval($details['owed']);
-
-				$price_display = ( $charge == $details['fee_total'] ) ? $details['fee_total'] : $details['fee_total'] . ' - ' . $paid . ' = ' . $charge;
-
-				if ( $invoice_id ) {
-
-					update_post_meta( $post->ID, '_invoice_' . $rsvp_id, $charge );
-
-				} else {
-
-					$invoice_id = 'rsvp' . add_post_meta( $post->ID, '_invoice_' . $rsvp_id, $charge );
-
-					add_post_meta( $post->ID, '_open_invoice_' . $rsvp_id, $invoice_id );
-
-				}
-
-				$payment_details .= '<div class="payment_details"><strong>' . esc_html__( 'Event Fees', 'rsvpmaker' ) . '</strong> <div class="payment_details_itemized">' . wp_kses_post( $details['payingfor'] ) . '</div></div>';
-				$payment_details .= '<p><em>' . esc_html__( 'If you update your RSVP, your total will be recalculated and prior payments will be credited before showing any new balance due.', 'rsvpmaker' ) . '</em></p>';
-
-				if ( $charge != $details['fee_total'] ) {
-
-					$payment_details .= '<p><strong>' . esc_html__( 'Previously Paid', 'rsvpmaker' ) . ' ' . number_format( $paid, 2, $rsvp_options['currency_decimal'], $rsvp_options['currency_thousands'] ) . ' ' . $rsvp_options['paypal_currency'] . '</strong></p>';
-
-					$payment_details .= '<p><strong>' . esc_html__( 'Balance Owed', 'rsvpmaker' ) . ' ' . number_format( $charge, 2, $rsvp_options['currency_decimal'], $rsvp_options['currency_thousands'] ) . ' ' . $rsvp_options['paypal_currency'] . '</strong></p>';
-
-				}
-
-				if ( $charge > 0 ) {
-
-					$gateway = get_rsvpmaker_payment_gateway();
-					if($gateway && $gateway != 'Cash or Custom')
-						$payment_details = '<p>To complete your registration, please pay now.</p><div id="rsvp_payment_details_prompt">'.$payment_details.'</div>';
-
-					$currency = get_post_meta($post->ID,'_rsvp_currency',true);
-					if(empty($currency))
-						$currency = $rsvp_options['paypal_currency'];
-
-					if ( $gateway == 'Stripe' ) {
-						$rsvprow['amount'] = $charge;
-						$rsvprow['rsvp_id'] = $rsvp_id;
-						$rsvprow['currency'] = strtolower($currency);
-						$payment_details .= rsvpmaker_to_stripe( $rsvprow );
-					} 
-					elseif ( $gateway == 'Both Stripe and PayPal' ) {
-						$rsvprow['amount'] = $charge;
-						$rsvprow['rsvp_id'] = $rsvp_id;
-						$rsvprow['currency'] = strtolower($currency);
-						$payment_details .= rsvpmaker_to_stripe( $rsvprow );
-						$payment_details .= '<p>'. esc_html__('Credit card processing by Stripe','rsvpmaker').'</p>';
-						$payment_details .= '<p>'. esc_html__('Or pay with PayPal','rsvpmaker').'</p>';
-						$payment_details .= rsvpmaker_paypal_button( $charge, $currency, $post->post_title, array('rsvp'=>$rsvp_id,'event' => $post->ID,'is_gift_certificate' => !empty($profile['is_gift_certificate'])) );
-					} 
-					elseif ( $gateway == 'Stripe via WP Simple Pay' ) {
-
-						$payment_details .= '<p>' . do_shortcode( '[stripe amount="' . ( $charge * 100 ) . '" description="' . htmlentities( $post->post_title ) . ' ' .  esc_html( $details['payingfor'] ) . '" ]' ) . '</p>';
-
-					} elseif ( $gateway == 'Cash or Custom' ) {
-
-						ob_start();
-
-						do_action( 'rsvpmaker_cash_or_custom', $charge, $invoice_id, $rsvp_id, $details, $profile, $post );
-
-						$payment_details .= ob_get_clean();
-
-					} elseif ( $gateway == 'PayPal REST API' ) {
-						$payment_details .= rsvpmaker_paypal_button( $charge, $currency, $post->post_title, array('rsvp'=>$rsvp_id,'event' => $post->ID, 'is_gift_certificate' => !empty($profile['is_gift_certificate'])) );
-
-					}					
-				}
-			}
+			$payment_details = rsvpmaker_get_payment_details_html( $post, $rsvprow, $profile );
 
 			if ( ! isset( $_GET['rsvp'] ) ) {
 
@@ -3539,9 +3544,11 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 			$nomatch = true;
 	} elseif ( $e && isset( $_GET['update'] ) ) {
 
-		$sql = $wpdb->prepare( 'select * from %i WHERE event=%d AND email=%s AND id=%d', $wpdb->prefix . 'rsvpmaker',$post->ID, $e, intval($_GET['update']) );
-
-		$rsvprow = $wpdb->get_row( $sql, ARRAY_A );
+		$rsvprow = null;
+		if ( rsvpmaker_can_modify_rsvp( intval( $_GET['update'] ), $post->ID ) ) {
+			$sql = $wpdb->prepare( 'select * from %i WHERE event=%d AND LOWER(email)=LOWER(%s) AND id=%d', $wpdb->prefix . 'rsvpmaker',$post->ID, $e, intval($_GET['update']) );
+			$rsvprow = $wpdb->get_row( $sql, ARRAY_A );
+		}
 
 		if ( $rsvprow ) {
 			$master_rsvp = $rsvprow['id'];
@@ -3552,9 +3559,13 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 			$nomatch = true;
 	} elseif ( $e && isset( $_GET['copy'] ) ) {
 
-		$sql = $wpdb->prepare( 'select * from %i WHERE email=%s AND id=%d AND master_rsvp=0', $wpdb->prefix . 'rsvpmaker', $e, intval( $_GET['copy'] ) );
+		$sql = $wpdb->prepare( 'select * from %i WHERE LOWER(email)=LOWER(%s) AND id=%d AND master_rsvp=0', $wpdb->prefix . 'rsvpmaker', $e, intval( $_GET['copy'] ) );
 
 		$copyrow = $wpdb->get_row( $sql, ARRAY_A );
+		// The copied RSVP belongs to a different event, so the key is checked against that row's own event.
+		if ( $copyrow && ! rsvpmaker_can_modify_rsvp( (int) $copyrow['id'], (int) $copyrow['event'] ) ) {
+			$copyrow = null;
+		}
 
 		if ( $copyrow ) {
 			$copy_profile = rsvp_row_to_profile( $copyrow );
@@ -3610,7 +3621,7 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 	}
 
 	if($nomatch && (!empty($_GET['rsvp']) || !empty($_GET['update']) || !empty($_GET['copy'])) ) {
-		$rsvpconfirm = '<div style="border: thin solid #000; padding: 20px;font-size: large;">'.__('RSVP Record expired or not found.','rsvpmaker').'</div>';
+		$rsvpconfirm = '<div style="border: thin solid #000; padding: 20px;font-size: large;">'.__('RSVP Record expired or not found.','rsvpmaker').' '.__('If you have already registered, enter your email address in the form below and we can send you a new secure link.','rsvpmaker').'</div>';
 	}
 	elseif ( ! empty( $rsvpconfirm ) || !empty($payment_details) ) {
 		$rsvpconfirm = '<div id="rsvpconfirm"><h3>' .  esc_html( esc_html__( 'Registration Saved', 'rsvpmaker' ) ) . "</h3>\n" . $payment_details . $rsvpconfirm . '</div>';
@@ -3640,6 +3651,10 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 			'e'      => sanitize_text_field($_GET['e']),
 			'update' => sanitize_text_field($_GET['rsvp']),
 		);
+		$forward_key = rsvpmaker_request_key( $post->ID );
+		if ( $forward_key ) {
+			$args['k'] = $forward_key;
+		}
 
 		$link = add_query_arg( $args, $link );
 
@@ -3942,25 +3957,6 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 				$code = (empty($profile['coupon_code'])) ? '' : esc_attr($profile['coupon_code']);
 				echo '<p id="coupon_field"><label>' .  esc_html( esc_html__( 'Coupon Code:', 'rsvpmaker' ) ) . '</label> <input type="text" name="coupon_code" size="10" value="' . esc_attr( $code ) . '" /></p><p id="coupon_field_prompt"><a href="#coupon_field" id="coupon_field_add">' .  esc_html( esc_html__('Add coupon code','rsvpmaker') ) . '</a></p>';
 			}
-
-			if ( isset( $custom_fields['_rsvp_captcha'][0] ) && $custom_fields['_rsvp_captcha'][0] ) {
-
-				?>
-
-<p>          <img src="<?php echo esc_url( plugins_url( '/captcha/captcha_ttf.php', __FILE__ ) ); ?>" alt="CAPTCHA image">
-
-<br />
-
-				<?php  esc_html_e( 'Type the hidden security message', 'rsvpmaker' ); ?>:<br />                    
-<input maxlength="10" size="10" name="captcha" type="text" autocomplete="off" />
-
-</p>
-
-				<?php
-
-				do_action( 'rsvpmaker_after_captcha' );
-
-			}
 			global $rsvp_required_field;
 			$rsvp_required_field['email'] = 'email';// at a minimum			
 
@@ -3993,7 +3989,12 @@ function rsvpmaker_event_content( $content, $formonly = false, $form = '' ) {
 			if ( isset( $profile['id'] ) ) {
 				echo esc_attr( $profile['id'] );}
 			?>
-" /><input type="hidden" name="event" id="event" value="<?php echo esc_attr( $post->ID ); ?>" /><?php if ( defined( 'RSVPMAKER_NONCE_ACTION' ) && defined( 'RSVPMAKER_NONCE_FIELD' ) ) { wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD ); } ?>
+" /><?php
+			// Carry the signed key with the form so the update POST is authorized (the page was loaded with a valid key).
+			if ( ! empty( $profile['id'] ) && (int) $profile['id'] && rsvpmaker_can_modify_rsvp( (int) $profile['id'], $post->ID ) ) {
+				printf( '<input type="hidden" name="rsvp_key" id="rsvp_key" value="%s" />', esc_attr( rsvpmaker_update_key( (int) $profile['id'], $post->ID ) ) );
+			}
+			?><input type="hidden" name="event" id="event" value="<?php echo esc_attr( $post->ID ); ?>" /><?php if ( defined( 'RSVPMAKER_NONCE_ACTION' ) && defined( 'RSVPMAKER_NONCE_FIELD' ) ) { wp_nonce_field( RSVPMAKER_NONCE_ACTION, RSVPMAKER_NONCE_FIELD ); } ?>
 
 </form>	
 

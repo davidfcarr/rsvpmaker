@@ -407,18 +407,26 @@ function rsvpmaker_paypal_button ($amount, $currency_code = 'USD', $description=
   $disable_funding = (empty($paypal_rest_keys['excluded_funding_sources'])) ? '' : $paypal_rest_keys['excluded_funding_sources'];
   if($disable_funding)
     $disable_funding = '&disable-funding=' . $disable_funding;
+  $paypal_sdk_url = esc_url_raw('https://www.paypal.com/sdk/js?client-id=' . $paypal_client_id . '&currency=' . $currency_code . $enable_funding . $disable_funding);
 
   // Enqueue the static PayPal button script
   wp_enqueue_script(
     'rsvpmaker-paypal-button',
     plugins_url('assets/paypal-button.js', __FILE__),
     array(),
-    '1.0.0',
+    '1.0.1',
     true
   );
 
-  // Output PayPal SDK script
-  $output = '<script src="' . esc_url('https://www.paypal.com/sdk/js?client-id=' . $paypal_client_id . '&currency=' . $currency_code . $enable_funding . $disable_funding) . '"></script>' . "\n";
+  wp_enqueue_script(
+    'rsvpmaker-paypal-sdk-' . md5($paypal_sdk_url),
+    $paypal_sdk_url,
+    array(),
+    null,
+    true
+  );
+
+  $output = '';
   
   // Output button container with configuration as data attributes
   $output .= '<div id="paypal-button-container-' . esc_attr($rsvp_id) . '" ';
@@ -429,7 +437,9 @@ function rsvpmaker_paypal_button ($amount, $currency_code = 'USD', $description=
   $output .= 'data-description="' . esc_attr($description) . '" ';
   $output .= 'data-amount="' . esc_attr($amount) . '" ';
   $output .= 'data-currency="' . esc_attr($currency_code) . '" ';
-  $output .= 'data-rsvp-id="' . esc_attr($rsvp_id) . '"';
+  $output .= 'data-rsvp-id="' . esc_attr($rsvp_id) . '" ';
+  $output .= 'data-paypal-sdk-url="' . esc_url( $paypal_sdk_url ) . '" ';
+  $output .= 'data-paypal-init-url="' . esc_url( plugins_url('assets/paypal-button.js', __FILE__) ) . '"';
   if($invoice_id) {
     $output .= ' data-invoice-id="' . esc_attr($invoice_id) . '"';
   }
@@ -496,5 +506,5 @@ if ( $show && empty($atts['paypal']) ) {
 return $output;
 }
 
-add_shortcode('rsvpmaker_paypay_button','rsvpmaker_paypay_button_embed');
+add_shortcode('rsvpmaker_paypay_button','rsvpmaker_paypal_button_embed');
 ?>

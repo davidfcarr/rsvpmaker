@@ -1310,6 +1310,30 @@ function rsvpmaker_postmark_merge_status_rows($base_rows, $status_rows) {
     return $base_rows;
 }
 
+function rsvpmaker_postmark_monthly_sent_summary($client, $months = 12) {
+    $summary = array();
+    $current_month_start = strtotime(date('Y-m-01'));
+    for($i = $months - 1; $i >= 0; $i--) {
+        $month_start = strtotime("-{$i} months", $current_month_start);
+        $fromdate = date('Y-m-01', $month_start);
+        $todate = date('Y-m-t', $month_start);
+        $overview = $client->getOutboundOverviewStatistics(NULL, $fromdate, $todate, NULL);
+        $sent = 0;
+        if(isset($overview['sent']))
+            $sent = intval($overview['sent']);
+        elseif(isset($overview['Sent']))
+            $sent = intval($overview['Sent']);
+        $summary[] = array(
+            'month_label' => date_i18n('F Y', $month_start),
+            'fromdate' => $fromdate,
+            'todate' => $todate,
+            'sent' => $sent,
+        );
+    }
+
+    return $summary;
+}
+
 function rsvpmaker_postmark_show_sent_log() {
     rsvpmaker_admin_heading('Postmark Email Log',__FUNCTION__);
     global $wpdb,$rsvp_options;
@@ -1338,6 +1362,35 @@ function rsvpmaker_postmark_show_sent_log() {
             }
             echo '</table>';    
         }
+    }
+    if(isset($_GET['monthly_api'])) {
+        echo '<h2>Postmark API Sent Messages by Month (Past Year)</h2>';
+        if(rsvpmaker_postmark_is_active()) {
+            $postmark_settings = get_rsvpmaker_postmark_options();
+            $postmark_settings_key = ('production' == $postmark_settings['postmark_mode']) ? $postmark_settings['postmark_production_key'] : $postmark_settings['postmark_sandbox_key'];
+            $client = new PostmarkClient($postmark_settings_key);
+            try {
+                $monthly_summary = rsvpmaker_postmark_monthly_sent_summary($client, 12);
+                $year_total = 0;
+                echo '<table class="wp-list-table widefat striped"><thead><tr><th>Month</th><th>Date Range</th><th>Sent</th></tr></thead><tbody>';
+                foreach($monthly_summary as $month_row) {
+                    $year_total += intval($month_row['sent']);
+                    printf('<tr><td>%s</td><td>%s to %s</td><td>%d</td></tr>',
+                        esc_html($month_row['month_label']),
+                        esc_html($month_row['fromdate']),
+                        esc_html($month_row['todate']),
+                        intval($month_row['sent'])
+                    );
+                }
+                printf('<tr><th colspan="2">Total (Past 12 Months)</th><th>%d</th></tr>',intval($year_total));
+                echo '</tbody></table>';
+            }
+            catch(PostmarkException $e) {
+                printf('<p><strong>Postmark stats error:</strong> %s</p>', esc_html($e->getMessage()));
+            }
+        }
+        else
+            echo '<p>Postmark monthly API summary is available when Postmark integration is active.</p>';
     }
     echo '<p>Postmark is the service we use for reliable email delivery. Here is a record of emails submitted to the Postmark service within the last month.</p>';
 
@@ -1464,7 +1517,7 @@ function rsvpmaker_postmark_show_sent_log() {
         }
     }
 
-    printf('<p>See summary <a href="%s">by month</a> | <a href="%s">by volume</a> | Or <a href="%s">show opens/clicks</a> (opens / clicks)</p>',esc_url(admin_url('edit.php?post_type=rsvpemail&page=rsvpmaker_postmark_show_sent_log&monthly=1')),esc_url(admin_url('edit.php?post_type=rsvpemail&page=rsvpmaker_postmark_show_sent_log&monthly=1&by_volume=1')),esc_url(admin_url('edit.php?post_type=rsvpemail&page=rsvpmaker_postmark_show_sent_log&clicks=1')));
+    printf('<p>See summary <a href="%s">by month</a> | <a href="%s">by volume</a> | <a href="%s">from Postmark API (past year)</a> | Or <a href="%s">show opens/clicks</a> (opens / clicks)</p>',esc_url(admin_url('edit.php?post_type=rsvpemail&page=rsvpmaker_postmark_show_sent_log&monthly=1')),esc_url(admin_url('edit.php?post_type=rsvpemail&page=rsvpmaker_postmark_show_sent_log&monthly=1&by_volume=1')),esc_url(admin_url('edit.php?post_type=rsvpemail&page=rsvpmaker_postmark_show_sent_log&monthly_api=1')),esc_url(admin_url('edit.php?post_type=rsvpemail&page=rsvpmaker_postmark_show_sent_log&clicks=1')));
     $grandtotal = 0;
 
     echo '<div id="postmark_sent_log_details" style="display:'.(isset($_GET['details']) || isset($_GET['clicks']) ? 'block' : 'none').'">';

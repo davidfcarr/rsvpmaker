@@ -10,5 +10,5 @@
 		'wp-edit-post',
 		'wp-i18n'
 	),
-	'version' => 'ffba27ddfe84254ca929'
+	'version' => '18c2ef4d4655ee81a5f8'
 );

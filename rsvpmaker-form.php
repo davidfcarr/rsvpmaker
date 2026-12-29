@@ -284,6 +284,7 @@ function rsvp_form_text( $atts, $content ) {
 		$content .= '<div id="rsvp_email_lookup"></div>';
 	}
 
+	$atts['slug'] = $slug; // use the same normalized slug as the input name so the stored value is found
 	return rsvp_form_field( $atts, $content ) . $fieldnote_html;
 
 }
@@ -315,18 +316,65 @@ function rsvp_form_field( $atts, $content = '' ) {
 		rsvp_add_guest_field( $content, $slug );
 	}
 
-	if ( empty( $profile[ $slug ] ) ) {
+	// isset/'' test rather than empty(), so a stored value of "0" still prefills
+	if ( ! isset( $profile[ $slug ] ) || '' === $profile[ $slug ] || is_array( $profile[ $slug ] ) || is_object( $profile[ $slug ] ) ) {
 
 		return $content;
 	}
 
-	$default = empty($profile[ $slug ]) ? '' : $profile[ $slug ];
+	$default = (string) $profile[ $slug ];
 
 	return rsvp_field_apply_default( $content, $slug, $default );
 
 }
 
 function rsvp_field_apply_default( $content, $slug, $default ) {
+
+	$wanted = trim( (string) $default );
+
+	// Radio buttons: compare decoded values (case/whitespace-insensitive), check only the match,
+	// and clear any "default to first" checked attribute so the saved choice wins.
+	if ( strpos( $content, 'type="radio"' ) !== false ) {
+		$matched = false;
+		$check   = function ( $m ) use ( $wanted, &$matched ) {
+			$tag = $m[0];
+			if ( ! preg_match( '/\bvalue="([^"]*)"/', $tag, $vm ) ) {
+				return $tag;
+			}
+			$tag = preg_replace( '/\s+checked="checked"/', '', $tag );
+			if ( 0 === strcasecmp( trim( html_entity_decode( $vm[1], ENT_QUOTES ) ), $wanted ) ) {
+				$matched = true;
+				$tag     = preg_replace( '/\/?>$/', ' checked="checked" />', $tag );
+			}
+			return $tag;
+		};
+		$out = preg_replace_callback( '/<input\b[^>]*type="radio"[^>]*>/i', $check, $content );
+		return $matched ? $out : $content; // no match: leave the original markup (and any default) untouched
+	}
+
+	// Select lists: same idea for <option>.
+	if ( strpos( $content, '</select>' ) !== false ) {
+		$matched = false;
+		$pick    = function ( $m ) use ( $wanted, &$matched ) {
+			$tag = $m[0];
+			if ( ! preg_match( '/\bvalue="([^"]*)"/', $tag, $vm ) ) {
+				return $tag;
+			}
+			if ( ! $matched && 0 === strcasecmp( trim( html_entity_decode( $vm[1], ENT_QUOTES ) ), $wanted ) ) {
+				$matched = true;
+				$tag     = preg_replace( '/>$/', ' selected="selected">', $tag );
+			}
+			return $tag;
+		};
+		$out = preg_replace_callback( '/<option\b[^>]*>/i', $pick, $content );
+		return $matched ? $out : $content;
+	}
+
+	return rsvp_field_apply_default_text( $content, $slug, $default );
+}
+
+// Original text/textarea behavior.
+function rsvp_field_apply_default_text( $content, $slug, $default ) {
 
 	$escaped_default = esc_attr( $default );
 	$escaped_textarea = esc_textarea( $default );
@@ -483,12 +531,13 @@ function rsvp_form_guests( $atts, $content = '' ) {
 	//$output .= $template;
 
 	$max_guests = $blanks_allowed + $count;
+	if(is_admin()) 
+		$max_guests = PHP_INT_MAX;
 
 	if ( $max_party ) {
-
 		$max_guests = ( $max_party > $max_guests ) ? $max_guests : $max_party; // use the lower limit
 	}
-
+		
 	$output = '<input type="hidden" id="max_guests" value="' . $max_guests . '" />'."\n" . $output;
 
 	$max_attr = '';
@@ -529,7 +578,7 @@ function rsvp_form_guests( $atts, $content = '' ) {
 
 	$output = '<div id="guest_section" tabindex="-1">' . "\n" . $output . '</div>' . '<!-- end of guest section-->';
 
-	$output .= sprintf('<input type="hidden" id="guestcount" value="%d" />',$count);//'<script type="text/javascript"> var guestcount =' . $count . '; </script>';
+	$output .= sprintf('<input type="hidden" id="guestcount" value="%d" />',$count);
 
 	return $output;
 
@@ -1044,7 +1093,7 @@ $is_preview = !empty($attributes['preview']);
 $post_id = (isset($post->ID)) ? $post->ID : 0;
 $user_id = (isset($current_user->ID)) ? $current_user->ID : 0;
 ?>
-<form id="rsvpmaker_contact_form"><input type="hidden" name="post_id" value="<?php echo esc_attr($post_id); ?>" /><input type="hidden" name="form_id" value="<?php if(isset($attributes['unique_id'])) echo esc_attr($attributes['unique_id']); ?>" />
+<form id="rsvpmaker_contact_form" data-contact-url="<?php echo esc_url( rest_url( 'rsvpmaker/v1/contact_form' ) ); ?>"><input type="hidden" name="post_id" value="<?php echo esc_attr($post_id); ?>" /><input type="hidden" name="form_id" value="<?php if(isset($attributes['unique_id'])) echo esc_attr($attributes['unique_id']); ?>" />
 <?php
 if(empty($attributes['order']) && empty($attributes['sale']))
 {
@@ -1084,56 +1133,6 @@ if (!$is_preview && ! empty( $rsvp_options['rsvp_recaptcha_site_key'] ) && ! emp
 ?>
 <p><button id="rsvpmaker_contact_send"><?php echo  esc_html( $button_label ); ?></button></p>
 </form>
-<?php if(!$is_preview) { ?>
-<script>
-const form = document.querySelector("#rsvpmaker_contact_form");
-console.log(form);
-
-async function sendData() {
-	if (window.rsvpmakerRecaptchaV3Refresh) {
-		await window.rsvpmakerRecaptchaV3Refresh();
-	}
-  // Associate the FormData object with the form element
-  const formData = new FormData(form);
-  const contactUrl = "<?php echo esc_url( rest_url( 'rsvpmaker/v1/contact_form' ) ); ?>";
-
-  try {
-    const response = await fetch(contactUrl, {
-      method: "POST",
-      // Set the FormData instance as the request body
-      body: formData,
-    });
-	const json = await response.json();
-	console.log('senddata response',json);
-	if(json.purchase_link) {
-		console.log('attempt redirect to '+json.purchase_link);
-		form.innerHTML += '<div style="color:green;border: thin solid red; padding: 15px; margin: 15px;"><a href="'+json.purchase_link+'">Pay Now</a></div>';
-		location.assign(json.purchase_link);
-	}
-	else {
-	if(json.no_note)
-		form.innerHTML += '<div style="color:red;border: thin solid red; padding: 15px; margin: 15px;">Note field left blank</div>';
-    if(json.sending)
-		form.innerHTML = '<div style="color:green;border: thin solid green; padding: 15px; margin: 15px;">Sent</div>';
-	if(json.error)
-		form.innerHTML += '<div style="color:red;border: thin solid red; padding: 15px; margin: 15px;">'+json.error+'</div>';
-	}
-  } catch (e) {
-    console.error(e);
-  }
-}
-
-// Take over form submission
-form.addEventListener("submit", (event) => {
-if (!form.checkValidity()) {
-    form.reportValidity(); 
-    return;
-  }
-  event.preventDefault();
-  sendData();
-});
-</script>
-<?php } ?>
 <?php
 }
 
@@ -1196,22 +1195,6 @@ function save_replay_rsvp() {
 			$rsvp_confirm = rsvp_get_confirm( $post->ID );
 
 			// if permalinks are not turned on, we need to append to query string not add our own ?
-
-			if ( ! is_admin() && isset( $custom_fields['_rsvp_captcha'][0] ) && $custom_fields['_rsvp_captcha'][0] ) {
-
-				if ( ! isset( $_SESSION['captcha_key'] ) ) {
-
-					session_start();
-				}
-
-				if ( $_SESSION['captcha_key'] != md5( $_POST['captcha'] ) ) {
-
-					header( 'Location: ' . $req_uri . '&err=' . urlencode( 'security code not entered correctly! Please try again.' ) );
-
-					exit();
-
-				}
-			}
 
 			if ( ! is_admin() && ! empty( $rsvp_options['rsvp_recaptcha_site_key'] ) && ! empty( $rsvp_options['rsvp_recaptcha_secret'] ) ) {
 
@@ -1327,6 +1310,11 @@ function save_replay_rsvp() {
 
 			$rsvp_id = ( isset( $_POST['rsvp_id'] ) ) ? (int) $_POST['rsvp_id'] : 0;
 
+			// Never update an existing row by bare id; require organizer, owner or signed key.
+			if ( $rsvp_id && ! rsvpmaker_can_modify_rsvp( $rsvp_id, $event ) ) {
+				$rsvp_id = 0;
+			}
+
 			if ( $rsvp_id ) {
 				$wpdb->update($wpdb->prefix . 'rsvpmaker',$nv,array('id'=>$rsvp_id));
 			} else {
@@ -1339,8 +1327,10 @@ function save_replay_rsvp() {
 					$wpdb->insert($wpdb->prefix . 'rsvpmaker_event',array('event' => $event, 'post_title' => $post->post_title, 'date'=>get_rsvp_date( $event )));
 				}
 			}
-			if(!is_admin())
-			setcookie( 'rsvp_for_' . $event, $rsvp_id, time() + ( 60 * 60 * 24 * 90 ), '/', sanitize_text_field($_SERVER['SERVER_NAME']) );
+			if(!is_admin()) {
+				rsvpmaker_set_key_cookie( $rsvp_id, $event );
+				setcookie( 'rsvp_for_' . $event, $rsvp_id, time() + ( 60 * 60 * 24 * 90 ), '/', sanitize_text_field($_SERVER['SERVER_NAME']) );
+			}
 			rsvpmaker_session_profile_save( $rsvp );
 
 			if ( $future ) {
@@ -1401,7 +1391,7 @@ AND  `post_id` = %d",$wpdb->postmeta,$event);
 
 
 // Moved from rsvpmaker-util.php during cleanup
-function save_rsvp($postdata, $live = true) {
+function save_rsvp($postdata, $live = true, $return_data = false) {
 
 		global $wpdb;
 
@@ -1434,16 +1424,60 @@ function save_rsvp($postdata, $live = true) {
 
 		$cleanmessage = '';
 
-		if ( isset( $postdata['withdraw'] ) ) {
+		$test = ($live) ? wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION ) : true;
+		if ( ! $live && $return_data ) {
+			$test = wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION );
+			if ( ! $test && ! empty( $postdata['rsvpmaker_rest_submit'] ) && empty( $rsvp_id ) && empty( $postdata['withdraw'] ) ) { // Referer is sender-controlled: new registrations only
+				$http_referer = isset( $_SERVER['HTTP_REFERER'] ) ? esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '';
+				$home_host = wp_parse_url( home_url(), PHP_URL_HOST );
+				$referer_host = wp_parse_url( $http_referer, PHP_URL_HOST );
+				$form_referer = isset( $postdata['_wp_http_referer'] ) ? sanitize_text_field( wp_unslash( $postdata['_wp_http_referer'] ) ) : '';
+				if ( ! empty( $home_host ) && ! empty( $referer_host ) && ( strtolower( $home_host ) === strtolower( $referer_host ) ) && ! empty( $form_referer ) ) {
+					$test = true;
+				}
+			}
+		}
+		// Updating an existing RSVP: a valid signed key replaces a stale or cached nonce.
+		if ( ! $test && $rsvp_id && ! empty( $postdata['rsvp_key'] ) ) {
+			$key_event = isset( $postdata['event'] ) ? (int) $postdata['event'] : 0;
+			$key_value = sanitize_text_field( wp_unslash( $postdata['rsvp_key'] ) );
+			$key_ok    = rsvpmaker_key_grants_access( $rsvp_id, $key_event, $key_value );
+			if ( $key_ok && ! empty( $postdata['withdraw'] ) ) {
+				foreach ( (array) $postdata['withdraw'] as $wid ) {
+					if ( ! rsvpmaker_key_grants_access( (int) $wid, $key_event, $key_value ) ) {
+						$key_ok = false;
+						break;
+					}
+				}
+			}
+			if ( $key_ok ) {
+				$test = true;
+			}
+		}
+		if ( $test) {
+			// Existing rows may be modified only by an organizer, the logged-in owner, or a holder of the signed key.
+			$guard_event = isset( $postdata['event'] ) ? (int) $postdata['event'] : 0;
+			$guard_key   = isset( $postdata['rsvp_key'] ) ? sanitize_text_field( wp_unslash( $postdata['rsvp_key'] ) ) : null;
+			if ( $rsvp_id && ! rsvpmaker_can_modify_rsvp( $rsvp_id, $guard_event, $guard_key ) ) {
+				$guard_error = esc_html__( 'This registration can only be updated using the secure link emailed to you.', 'rsvpmaker' );
+				if ( $return_data ) {
+					return array( 'success' => false, 'error' => $guard_error );
+				}
+				return $guard_error;
+			}
+			if ( isset( $postdata['withdraw'] ) ) {
 
-			foreach ( $postdata['withdraw'] as $withdraw_id ) {
+			$auth_event = isset( $postdata['event'] ) ? (int) $postdata['event'] : 0;
+			$auth_key   = isset( $postdata['rsvp_key'] ) ? sanitize_text_field( wp_unslash( $postdata['rsvp_key'] ) ) : null;
+			foreach ( (array) $postdata['withdraw'] as $withdraw_id ) {
+				if ( ! rsvpmaker_can_modify_rsvp( (int) $withdraw_id, $auth_event, $auth_key ) ) {
+					continue;
+				}
 
 				$wpdb->query( 'UPDATE ' . $wpdb->prefix . "rsvpmaker SET yesno=0 WHERE id=".intval($withdraw_id) );
 
 			}
 		}
-		$test = ($live) ? wp_verify_nonce( isset( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ? sanitize_text_field( wp_unslash( $_REQUEST[ RSVPMAKER_NONCE_FIELD ] ) ) : '', RSVPMAKER_NONCE_ACTION ) : true;
-		if ( $test) {
 
 			$postdata = stripslashes_deep( $postdata );
 
@@ -1467,11 +1501,17 @@ function save_rsvp($postdata, $live = true) {
 			$event = ( ! empty( $postdata['event'] ) ) ? (int) $postdata['event'] : 0;
 
 			if ( ! $event ) {
-
+				if ( $return_data ) {
+					return array( 'success' => false, 'error' => 'Event ID not set' );
+				}
 				return 'Event ID not set';
 			}
-			if(!get_post_meta($event,'_rsvp_on'))
+			if(!get_post_meta($event,'_rsvp_on')) {
+				if ( $return_data ) {
+					return array( 'success' => false, 'error' => 'RSVP is not enabled for this event' );
+				}
 				return;
+			}
 
 			// page hasn't loaded yet, so retrieve post variables based on event
 
@@ -1505,25 +1545,17 @@ function save_rsvp($postdata, $live = true) {
 
 			}
 
-			if ( ! is_admin() && isset( $custom_fields['_rsvp_captcha'][0] ) && $custom_fields['_rsvp_captcha'][0] ) {
-
-				if ( ! isset( $_SESSION['captcha_key'] ) ) {
-
-					session_start();
-				}
-
-				if ( $_SESSION['captcha_key'] != md5( $postdata['captcha'] ) ) {
-
-					header( 'Location: ' . $req_uri . '&err=' . urlencode( 'security code not entered correctly! Please try again.' ) );
-
-					exit();
-
-				}
-			}
-
 			if ( ! is_admin() && ! empty( $rsvp_options['rsvp_recaptcha_site_key'] ) && ! empty( $rsvp_options['rsvp_recaptcha_secret'] ) ) {
 
 				if ( ! rsvpmaker_recaptcha_check( $rsvp_options['rsvp_recaptcha_site_key'], $rsvp_options['rsvp_recaptcha_secret'] ) ) {
+
+					if ( ! $live && $return_data ) {
+						return array(
+							'success'  => false,
+							'error'    => 'failed recaptcha test',
+							'redirect' => $req_uri . '&err=' . urlencode( 'failed recaptcha test' ),
+						);
+					}
 
 					header( 'Location: ' . $req_uri . '&err=' . urlencode( 'failed recaptcha test' ) );
 
@@ -1555,6 +1587,14 @@ function save_rsvp($postdata, $live = true) {
 
 				if ( $missing != '' ) {
 
+					if ( ! $live && $return_data ) {
+						return array(
+							'success'  => false,
+							'error'    => 'missing required fields: ' . $missing,
+							'redirect' => $req_uri . '&err=' . urlencode( 'missing required fields: ' . $missing ),
+						);
+					}
+
 					header( 'Location: ' . $req_uri . '&err=' . urlencode( 'missing required fields: ' . $missing ) );
 
 					exit();
@@ -1576,6 +1616,14 @@ function save_rsvp($postdata, $live = true) {
 
 			if ( isset( $postdata['note'] ) && preg_match_all( '/http/', $postdata['note'], $matches ) > 2 ) {
 
+				if ( ! $live && $return_data ) {
+					return array(
+						'success'  => false,
+						'error'    => 'Invalid input',
+						'redirect' => $req_uri . '&err=Invalid input',
+					);
+				}
+
 				header( 'Location: ' . $req_uri . '&err=Invalid input' );
 
 				exit();
@@ -1583,6 +1631,14 @@ function save_rsvp($postdata, $live = true) {
 			}
 
 			if ( preg_match( '|//|', implode( ' ', $rsvp ) ) ) {
+
+				if ( ! $live && $return_data ) {
+					return array(
+						'success'  => false,
+						'error'    => 'Invalid input',
+						'redirect' => $req_uri . '&err=Invalid input',
+					);
+				}
 
 				header( 'Location: ' . $req_uri . '&err=Invalid input' );
 
@@ -1596,6 +1652,14 @@ function save_rsvp($postdata, $live = true) {
 
 				if ( ! apply_filters( 'rsvmpmaker_spam_check', $rsvp['email'] ) ) {
 
+					if ( ! $live && $return_data ) {
+						return array(
+							'success'  => false,
+							'error'    => 'Invalid input.',
+							'redirect' => $req_uri . '&err=' . urlencode( 'Invalid input.' ),
+						);
+					}
+
 					header( 'Location: ' . $req_uri . '&err=' . urlencode( 'Invalid input.' ) );
 
 					exit();
@@ -1603,6 +1667,14 @@ function save_rsvp($postdata, $live = true) {
 				}
 
 				if ( ! filter_var( $rsvp['email'], FILTER_VALIDATE_EMAIL ) ) {
+
+					if ( ! $live && $return_data ) {
+						return array(
+							'success'  => false,
+							'error'    => 'Invalid email.',
+							'redirect' => $req_uri . '&err=' . urlencode( 'Invalid email.' ),
+						);
+					}
 
 					header( 'Location: ' . $req_uri . '&err=' . urlencode( 'Invalid email.' ) );
 
@@ -1613,7 +1685,7 @@ function save_rsvp($postdata, $live = true) {
 			if ( empty( $rsvp_id ) ) {
 				// Prefer updating an existing RSVP for this email/event instead of creating duplicates.
 				$sql = $wpdb->prepare(
-					'SELECT id FROM ' . $wpdb->prefix . "rsvpmaker WHERE event=%d AND email=%s AND master_rsvp=0 ORDER BY id DESC",
+					'SELECT id FROM ' . $wpdb->prefix . "rsvpmaker WHERE event=%d AND LOWER(email)=LOWER(%s) AND master_rsvp=0 ORDER BY id DESC",
 					$post->ID,
 					$rsvp['email']
 				);
@@ -1621,7 +1693,24 @@ function save_rsvp($postdata, $live = true) {
 
 				if ( $duplicate_check ) {
 
-					$rsvp_id = $duplicate_check;
+					if ( rsvpmaker_can_modify_rsvp( $duplicate_check, $post->ID, $guard_key ) ) {
+						$rsvp_id = $duplicate_check;
+					} else {
+						// Someone is submitting an email that already has a registration but does not hold the
+						// signed link. Do not touch the existing row; email its owner a fresh update link instead.
+						$dup_row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id=%d', $wpdb->prefix . 'rsvpmaker', $duplicate_check ) );
+						$dup_throttle = 'rsvpmaker_lookup_mail_update_' . md5( strtolower( trim( $dup_row->email ) ) . '|' . (int) $post->ID );
+						if ( $dup_row && function_exists( 'rsvpmaker_lookup_update_email_send' ) && ! get_transient( $dup_throttle ) ) {
+							if ( rsvpmaker_lookup_update_email_send( $post->ID, $dup_row ) ) {
+								set_transient( $dup_throttle, 1, 5 * MINUTE_IN_SECONDS );
+							}
+						}
+						$dup_message = esc_html__( 'This email address is already registered for this event. We have sent a secure link to that address that you can use to update the registration.', 'rsvpmaker' );
+						if ( $return_data ) {
+							return array( 'success' => false, 'error' => $dup_message );
+						}
+						return $dup_message;
+					}
 
 				}
 			}
@@ -1849,9 +1938,13 @@ function save_rsvp($postdata, $live = true) {
 				$rsvp['payingfor'] .= '<div class="payment_details_total"><strong>= ' .$currency. number_format( $rsvp['fee_total'], 2, $rsvp_options['currency_decimal'], $rsvp_options['currency_thousands']) . "</strong></div>\n";
 			}
 
-			$rsvp_form_id = intval($postdata['rsvp_form_id']);
+			$rsvp_form_id = isset( $postdata['rsvp_form_id'] ) ? intval( $postdata['rsvp_form_id'] ) : 0;
 			$max_party_limit = ( ! is_admin() ) ? rsvpmaker_guest_party_limit_for_form( $rsvp_form_id ) : 0;
-			$nv = array('first'=>$rsvp['first'], 'last'=>$rsvp['last'], 'email'=>$rsvp['email'], 'yesno' => $yesno, 'event'=>$event, 'note' => $note, 'details'=>serialize( $rsvp ), 'participants'=>1, 'user_id'=>$current_user->ID,'owed'=>$owed,'fee_total'=>$rsvp['fee_total'], 'form_id'=>$rsvp_form_id);
+			$basic_details = $rsvp;
+			// Remove changeable payment information from basic details before storing in serialized form
+			unset($basic_details['owed']);
+			unset($basic_details['amountpaid']);
+			$nv = array('first'=>$rsvp['first'], 'last'=>$rsvp['last'], 'email'=>$rsvp['email'], 'yesno' => $yesno, 'event'=>$event, 'note' => $note, 'details'=>serialize( $basic_details ), 'participants'=>1, 'user_id'=>$current_user->ID,'owed'=>$owed,'fee_total'=>$rsvp['fee_total'], 'form_id'=>$rsvp_form_id);
 			if(!empty($postdata['multi_event_price'])) {
 				$nv['amountpaid'] = floatval($postdata['multi_event_price']);
 				$nv['owed'] = 0;
@@ -1895,7 +1988,7 @@ function save_rsvp($postdata, $live = true) {
 			}
 			if(!is_admin())
 			{
-				setcookie( 'rsvp_for_' . $post->ID, $rsvp_id, time() + 60 * 60 * 24 * 90, '/', sanitize_text_field($_SERVER['SERVER_NAME']) );
+				rsvpmaker_set_key_cookie( $rsvp_id, $post->ID ); setcookie( 'rsvp_for_' . $post->ID, $rsvp_id, time() + 60 * 60 * 24 * 90, '/', sanitize_text_field($_SERVER['SERVER_NAME']) );
 				setcookie( 'rsvpmaker', $rsvp_id, time() + 60 * 60 * 24 * 90, '/', sanitize_text_field($_SERVER['SERVER_NAME']) );	
 				rsvpmaker_session_profile_save( $rsvp );
 			}
@@ -2069,7 +2162,7 @@ function save_rsvp($postdata, $live = true) {
 				if($rsvp['fee_total']) {
 					$url = get_permalink($post->ID);
 					$url = add_query_arg('rsvp',$rsvp_id,$url);
-					$url = add_query_arg('e',$rsvp['email'],$url);
+					$url = add_query_arg('e',$rsvp['email'],$url); $url = add_query_arg('k',rsvpmaker_update_key($rsvp_id,$post->ID),$url);
 					$cleanmessage = sprintf('<p>Payment link: <a href="%s" target="_blank">%s</a></p>'."\n",$url,$url).$cleanmessage;	
 				}
 
@@ -2088,17 +2181,34 @@ function save_rsvp($postdata, $live = true) {
 
 				if($live)
 				rsvp_notifications_via_template( $rsvp, $rsvp_to, $rsvpdata );
+				// Form submitted over REST ($live is false but data is returned to the browser): send the same
+				// organizer notification and registrant confirmation as the traditional form POST.
+				if ( ! $live && $return_data ) {
+					rsvp_notifications_via_template( $rsvp, $rsvp_to, $rsvpdata );
+				}
 
 			}
 
 			do_action( 'rsvp_recorded', $rsvp );
 			if($live) {
-				header( 'Location: ' . $req_uri . '&rsvp=' . $rsvp_id .'&' . RSVPMAKER_NONCE_FIELD . '='.wp_create_nonce( RSVPMAKER_NONCE_ACTION ).'&ts='.time().'#rsvpmaker_top' );
+				header( 'Location: ' . $req_uri . '&rsvp=' . $rsvp_id .'&' . RSVPMAKER_NONCE_FIELD . '='.wp_create_nonce( RSVPMAKER_NONCE_ACTION ).'&k='.rsvpmaker_update_key( $rsvp_id, $post->ID ).'&ts='.time().'#rsvpmaker_top' );
 				exit();	
 			}
-			else {
-				return sprintf('<p><a href="%s">%s</a></p>',$req_uri . '&rsvp=' . $rsvp_id .'&ts='.time().'#rsvpmaker_top',$post->post_title);
+			elseif ( $return_data ) {
+				return array(
+					'success'      => true,
+					'rsvp_id'      => (int) $rsvp_id,
+					'event_id'     => (int) $post->ID,
+					'email'        => isset( $rsvp['email'] ) ? sanitize_email( $rsvp['email'] ) : '',
+					'redirect_url' => $req_uri . '&rsvp=' . $rsvp_id . '&' . RSVPMAKER_NONCE_FIELD . '=' . wp_create_nonce( RSVPMAKER_NONCE_ACTION ) . '&k=' . rsvpmaker_update_key( $rsvp_id, $post->ID ) . '&ts=' . time() . '#rsvpmaker_top',
+				);
 			}
+			else {
+				return sprintf('<p><a href="%s">%s</a></p>',$req_uri . '&rsvp=' . $rsvp_id .'&k='.rsvpmaker_update_key( $rsvp_id, $post->ID ).'&ts='.time().'#rsvpmaker_top',$post->post_title);
+			}
+		}
+		if ( $return_data ) {
+			return array( 'success' => false, 'error' => 'Security check failed' );
 		}
 
 	}
@@ -2125,7 +2235,7 @@ function rsvpmaker_basic_form( $form = '' ) {
 			echo wp_kses( do_blocks( $fpost->post_content ), dcarr_kses_form() );
 			// error_log('Displaying RSVP form for post ID: ' . $fpost->ID .' '.$fpost->post_content);
 		} else {
-			echo wp_kses_post( do_shortcode( $form ) );
+			echo wp_kses( do_shortcode( $form ), dcarr_kses_form() );
 		}
 		printf('<input type="hidden" name="rsvp_form_id" value="%s" />',esc_attr($form));
 

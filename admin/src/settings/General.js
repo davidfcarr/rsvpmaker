@@ -91,7 +91,6 @@ export default function General (props) {
     <br /><OptRadio addChange={addChange} rsvp_options={rsvp_options} slug="rsvp_recaptcha_version" options={[{'label':'Recaptcha not enabled','value':'disabled'},{'label':'Recaptcha 2 (if not otherwise set)','value':''},{'label':'Recaptcha 3 (recommended for new setups)','value':'v3'}]} />
     <br />Key <OptText addChange={addChange} rsvp_options={rsvp_options}  slug="rsvp_recaptcha_site_key" /> Secret <OptText addChange={addChange} rsvp_options={rsvp_options}  slug="rsvp_recaptcha_secret" /></p>    
 	</>}
-    <OptionsToggle addChange={addChange} rsvp_options={rsvp_options}  label="Simple Captcha on RSVP Form (legacy version, not recommended)" slug="rsvp_captcha" />
     <h3>Instructions for RSVP Form</h3>
     <p>
     <OptTextArea addChange={addChange} rsvp_options={rsvp_options} slug="rsvp_instructions" />
